@@ -79,6 +79,22 @@ const ARMOR = {
   heavy:    { n: 'HEAVY',    hp: 135, speed: 0.90, d: '135 HP, SLOWER' },
 };
 const ARMOR_ORDER = ['light', 'standard', 'heavy'];
+// player grenade throw tuning (hold the throw key to charge, release to throw)
+const GRENADE = {
+  chargeTime: 0.9,        // seconds to reach full power
+  minSpeed: 150,          // launch speed of a quick tap (short lob)
+  maxSpeed: 360,          // launch speed at full charge
+  angle: 0.75,            // launch angle above horizontal (rad)
+  carry: 0.6,             // share of the thrower's run speed added to the throw
+  proneScale: 0.6,        // throw strength multiplier when prone
+  gravity: 700,
+  fuse: 1.5,
+  handX: 8, handY: 0.8,   // spawn offset: forward px, fraction of stance height
+  cooldown: 0.32,         // lockout after a throw
+  floorDamp: { vy: -0.3, vx: 0.5, minBounceVy: 80, rest: 0.9 },
+  wallBounce: { vx: -0.4, lock: 0.15 },
+  preview: { dots: 3, maxTime: 1.6, step: 1 / 60 },   // arc dots every N sim steps
+};
 const GRENADES = [{ n: 'FRAG x3', c: 3 }, { n: 'FRAG x5', c: 5, ms: 0.97 }, { n: 'NONE (+MAG)', c: 0 }];
 
 function newGunCfg(id, att) { return { id, att: Object.assign({ muzzle: null, optic: null, under: null, side: null, mag: 'std' }, att || {}) }; }

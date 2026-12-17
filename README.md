@@ -17,13 +17,13 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | J or click | Fire |
 | R | Reload |
 | Q | Swap primary / secondary |
-| G | Throw frag grenade |
+| G | Hold to charge and aim the grenade arc, release to throw (tap = short lob) |
 | Tab | Field gear (change attachments mid-mission) |
 | M | Mute |
 | F | Fullscreen |
 
 **Mobile:** tap to open the loadout screen, then DEPLOY. The game goes fullscreen and locks to landscape where the browser allows it, and shows a rotate prompt in portrait.
-Drag the left thumb to move (push far to sprint). The right-hand buttons are FIRE (hold), JUMP, CRCH, PRONE, RLD, NADE and SWAP; GEAR (top-left) opens the gunsmith.
+Drag the left thumb to move (push far to sprint). The right-hand buttons are FIRE (hold), JUMP, CRCH, PRONE, RLD, NADE (hold to aim, release to throw) and SWAP; GEAR (top-left) opens the gunsmith.
 On iPhone, use *Share > Add to Home Screen* for true fullscreen.
 
 ## Weapons and loadout

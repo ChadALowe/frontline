@@ -305,18 +305,36 @@ function applyLoadout() {                                 // from the in-mission
   p.nades = Math.max(p.nades, GRENADES[LOADOUT.gren].c);
   p.reload = null; loadSlot(p, p.cur);
 }
-function throwNade() {
+function canThrowNade() {
   const p = player;
-  if (p.dead || p.nades <= 0 || p.trans || p.throwT > 0 || state !== 'play') return;
-  p.nades--; p.throwT = 0.32; p.reload = null; SFX.click();
-  const k = p.stance === 'prone' ? 0.6 : 1;
-  grenades.push({ x: p.x + p.face * 8, y: p.y - HEIGHT[playerStanceNow()] * 0.8, vx: p.face * (130 + Math.abs(p.vx) * 0.6) * k, vy: -150 * k, fuse: 1.5, rot: 0, owner: 'p' });
+  return !(p.dead || p.nades <= 0 || p.trans || p.throwT > 0 || state !== 'play');
+}
+function nadePower(c) { return lerp(GRENADE.minSpeed, GRENADE.maxSpeed, c); }
+function makeNade(c) {                                    // grenade launched at charge c (0..1)
+  const p = player, k = p.stance === 'prone' ? GRENADE.proneScale : 1, sp = nadePower(c) * k;
+  return { x: p.x + p.face * GRENADE.handX, y: p.y - HEIGHT[playerStanceNow()] * GRENADE.handY,
+    vx: p.face * (sp * Math.cos(GRENADE.angle) + Math.abs(p.vx) * GRENADE.carry * k), vy: -sp * Math.sin(GRENADE.angle),
+    fuse: GRENADE.fuse, rot: 0, owner: 'p' };
+}
+function throwNade(c) {
+  const p = player;
+  if (!canThrowNade()) return;
+  p.nades--; p.throwT = GRENADE.cooldown; p.reload = null; SFX.click();
+  grenades.push(makeNade(c));
+}
+function updateNadeCharge(dt) {                           // hold to charge, release to throw
+  const p = player, down = held('KeyG');
+  if (p.nadeAim === null) {
+    if (hit('KeyG') && canThrowNade()) { p.nadeAim = 0; SFX.click(); }
+  } else if (p.dead || state !== 'play') p.nadeAim = null;
+  else if (down) p.nadeAim = Math.min(1, p.nadeAim + dt / GRENADE.chargeTime);
+  else { const c = p.nadeAim; p.nadeAim = null; throwNade(c); }
 }
 function newPlayer() {
   const arm = ARMOR[LOADOUT.armor];
   const p = { x: 80, y: GY, vx: 0, vy: 0, face: 1, ground: true, stance: 'stand', trans: null, tq: [], reload: null,
     hp: arm.hp, hpMax: arm.hp, armorSpd: arm.speed, mag: 0, reserve: 0, fireCd: 0, lastShot: -9, phase: 0, land: 0, coyote: 0, jbuf: 0, jheld: false,
-    dead: false, deathT: 0, noDmg: 9, sprintBlock: 0, lastFrame: -1, aimLock: 0, fireBuf: 0, swapT: 0, throwT: 0,
+    dead: false, deathT: 0, noDmg: 9, sprintBlock: 0, lastFrame: -1, aimLock: 0, fireBuf: 0, swapT: 0, throwT: 0, nadeAim: null,
     nades: GRENADES[LOADOUT.gren].c, cur: 0, guns: [mkSlot(LOADOUT.primary), mkSlot(LOADOUT.secondary)] };
   loadSlot(p, 0);
   return p;
@@ -508,7 +526,7 @@ function updatePlayer(dt) {
   if (hit('KeyJ', 'Mouse', 'KeyK')) p.fireBuf = 0.14; else p.fireBuf -= dt;
   p.swapT -= dt; p.throwT -= dt;
   if (hit('KeyQ')) swapGun();
-  if (hit('KeyG')) throwNade();
+  updateNadeCharge(dt);
   // stance input
   if (hit('KeyS', 'ArrowDown')) goStance(p.stance === 'crouch' ? 'stand' : 'crouch');
   if (hit('KeyC', 'ControlLeft', 'KeyZ')) goStance(p.stance === 'prone' ? 'crouch' : 'prone');
@@ -579,7 +597,7 @@ function updatePlayer(dt) {
 
   // fire
   const trigger = gst.mode === 'auto' || gst.cd >= 0.4 ? fireHeld : p.fireBuf > 0;   // fast semi-autos need a click per shot
-  if (trigger && !p.trans && !p.reload && p.fireCd <= 0 && p.swapT <= 0 && p.throwT <= 0) {
+  if (trigger && !p.trans && !p.reload && p.fireCd <= 0 && p.swapT <= 0 && p.throwT <= 0 && p.nadeAim === null) {
     if (p.mag > 0) { firePlayer(); p.fireBuf = 0; }
     else if (p.fireCd <= -0.25 || hit('KeyJ', 'Mouse', 'KeyK')) { SFX.click(); p.fireCd = 0.3; startReload(); }
   }
@@ -858,17 +876,34 @@ function updateBullets(dt) {
   }
   bullets = bullets.filter(b => b.life > 0 && b.x > camX - 60 && b.x < camX + VW + 60);
 }
+function stepGrenade(g, dt) {                             // shared by real grenades and the aim preview
+  const oy = g.y, B = GRENADE.wallBounce, F = GRENADE.floorDamp;
+  g.vy += GRENADE.gravity * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.rot += dt * 14; g.fuse -= dt;
+  for (const b of boxes) if (g.y > b.y + 3 && g.x > b.x && g.x < b.x + b.w && g.y < GY - 1 && !g.bnc) { g.vx *= B.vx; g.bnc = B.lock; }   // bounce off crate sides
+  if (g.bnc) g.bnc = Math.max(0, g.bnc - dt);
+  const fl = supportY(g.x, 0, oy) - 2;
+  if (g.y >= fl) {
+    g.y = fl;
+    if (g.vy > F.minBounceVy) { g.vy *= F.vy; g.vx *= F.vx; g.landed = true; return 'bounce'; }
+    g.vy = 0; g.vx *= F.rest; g.landed = true;
+  }
+  return null;
+}
 function updateGrenades(dt) {
   for (const g of grenades) {
-    const oy = g.y;
-    g.vy += 700 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.rot += dt * 14; g.fuse -= dt;
-    for (const b of boxes) if (g.y > b.y + 3 && g.x > b.x && g.x < b.x + b.w && g.y < GY - 1 && !g.bnc) { g.vx *= -0.4; g.bnc = 0.15; }   // bounce off crate sides
-    if (g.bnc) g.bnc = Math.max(0, g.bnc - dt);
-    const fl = supportY(g.x, 0, oy) - 2;
-    if (g.y >= fl) { g.y = fl; if (g.vy > 80) { g.vy *= -0.3; g.vx *= 0.5; SFX.clink(); } else { g.vy = 0; g.vx *= 0.9; } }
+    if (stepGrenade(g, dt) === 'bounce') SFX.clink();
     if (g.fuse <= 0) { g.dead = true; if (g.owner === 'p') explode(g.x, g.y + 2, 66, 12, 'player'); else explode(g.x, GY, 56, 42); }
   }
   grenades = grenades.filter(g => !g.dead);
+}
+function nadePreview() {                                  // dotted arc up to the first landing
+  const g = makeNade(player.nadeAim), pts = [], P = GRENADE.preview;
+  for (let t = 0, i = 0; t < P.maxTime; t += P.step, i++) {
+    stepGrenade(g, P.step);
+    if (i % P.dots === 0) pts.push({ x: g.x, y: g.y });
+    if (g.landed) return { pts, end: { x: g.x, y: g.y } };
+  }
+  return { pts, end: null };
 }
 function updatePickups(dt) {
   for (const k of pickups) {
@@ -1015,6 +1050,19 @@ function drawWorld() {
     drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun);
     if (p.gst.laser && !p.dead && state === 'play') drawLaser();
     if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
+  }
+  // grenade aim arc + charge meter
+  if (player.nadeAim !== null && !player.dead) {
+    const pv = nadePreview(), pc = player.nadeAim;
+    pv.pts.forEach((q, i) => { ctx.fillStyle = `rgba(255,236,170,${(0.9 - i / (pv.pts.length + 2) * 0.6).toFixed(2)})`; ctx.fillRect(Math.floor(q.x) - camI, Math.floor(q.y), 2, 2); ctx.fillStyle = 'rgba(11,10,7,.5)'; ctx.fillRect(Math.floor(q.x) - camI, Math.floor(q.y) + 2, 2, 1); });
+    if (pv.end) {
+      const ex = Math.floor(pv.end.x) - camI, ey = Math.floor(pv.end.y);
+      ctx.fillStyle = '#ffec9a'; ctx.fillRect(ex - 3, ey + 1, 7, 1); ctx.fillRect(ex - 1, ey + 2, 3, 1);
+    }
+    const bx = Math.floor(player.x) - camI - 10, by = Math.floor(player.y) - HEIGHT[playerStanceNow()] - 10;
+    ctx.fillStyle = '#0b0a07'; ctx.fillRect(bx - 1, by - 1, 22, 5);
+    ctx.fillStyle = '#2c331f'; ctx.fillRect(bx, by, 20, 3);
+    ctx.fillStyle = pc >= 1 ? '#ff7a40' : '#ffd070'; ctx.fillRect(bx, by, Math.round(20 * pc), 3);
   }
   // grenades
   for (const g of grenades) {
@@ -1180,7 +1228,7 @@ function drawHUD() {
   }
   if (time - stats.start < 7 && state === 'play') {
     const lines = TOUCH ? ['LEFT THUMB - DRAG TO MOVE, PUSH FAR TO SPRINT', 'RIGHT THUMB - FIRE  JUMP  CROUCH  PRONE  RELOAD', 'SWAP GUN  -  NADE  -  GEAR (CHANGE ATTACHMENTS)']
-      : ['A D MOVE   SHIFT SPRINT   SPACE JUMP', 'S CROUCH   C PRONE   J FIRE   R RELOAD', 'Q SWAP GUN   G GRENADE   TAB GEAR'];
+      : ['A D MOVE   SHIFT SPRINT   SPACE JUMP', 'S CROUCH   C PRONE   J FIRE   R RELOAD', 'Q SWAP GUN   HOLD G AIM / RELEASE THROW   TAB GEAR'];
     lines.forEach((l, i) => text(hctx, l, VW / 2 - textW(l) / 2, 46 + i * 9, '#d8d0b8'));
   }
   if (state === 'dead' || state === 'win') drawEnd();
@@ -1191,7 +1239,7 @@ function drawTitle() {
   text(hctx, 'OPERATION DUSKFALL', VW / 2 - textW('OPERATION DUSKFALL', 2) / 2, 92, '#c07a50', 2);
   const lines = TOUCH ? [
     ['LEFT THUMB', 'DRAG TO MOVE'], ['PUSH FAR', 'SPRINT'], ['FIRE', 'HOLD TO SHOOT'], ['JUMP', 'JUMP / STAND UP'],
-    ['CRCH', 'CROUCH / STAND'], ['PRONE', 'GO PRONE'], ['RLD', 'RELOAD'], ['SWAP', 'SWITCH WEAPON'], ['NADE', 'THROW FRAG'], ['GEAR', 'CHANGE ATTACHMENTS'],
+    ['CRCH', 'CROUCH / STAND'], ['PRONE', 'GO PRONE'], ['RLD', 'RELOAD'], ['SWAP', 'SWITCH WEAPON'], ['NADE', 'HOLD TO AIM, RELEASE TO THROW'], ['GEAR', 'CHANGE ATTACHMENTS'],
   ] : [
     ['A / D', 'MOVE'], ['SHIFT', 'SPRINT'], ['SPACE', 'JUMP'], ['S', 'CROUCH / STAND'],
     ['C', 'GO PRONE'], ['J OR CLICK', 'FIRE'], ['R', 'RELOAD'], ['Q', 'SWAP WEAPON'], ['G', 'THROW FRAG'], ['TAB', 'FIELD GEAR'], ['F / M', 'FULLSCREEN / MUTE'],
