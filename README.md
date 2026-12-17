@@ -16,12 +16,31 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | C | Go prone |
 | J or click | Fire |
 | R | Reload |
+| Q | Swap primary / secondary |
+| G | Throw frag grenade |
+| Tab | Field gear (change attachments mid-mission) |
 | M | Mute |
 | F | Fullscreen |
 
-**Mobile:** tap to deploy. The game goes fullscreen and locks to landscape where the browser allows it, and shows a rotate prompt in portrait.
-Drag the left thumb to move (push far to sprint). The right-hand buttons are FIRE (hold), JUMP, CRCH, PRONE and RLD.
+**Mobile:** tap to open the loadout screen, then DEPLOY. The game goes fullscreen and locks to landscape where the browser allows it, and shows a rotate prompt in portrait.
+Drag the left thumb to move (push far to sprint). The right-hand buttons are FIRE (hold), JUMP, CRCH, PRONE, RLD, NADE and SWAP; GEAR (top-left) opens the gunsmith.
 On iPhone, use *Share > Add to Home Screen* for true fullscreen.
+
+## Weapons and loadout
+
+Choose a **primary** and **secondary** from 12 weapons before every mission, plus armor (light / standard / heavy) and grenades.
+Every weapon takes attachments, and each one changes both the stats and how the gun looks on the soldier:
+
+| Slot | Options |
+|---|---|
+| Muzzle | suppressor (silent, no flash, no alert), flash hider, compensator, muzzle brake |
+| Optic | red dot, holo, ACOG 4x, 6x scope, 10x sniper scope (optics also push the camera further ahead) |
+| Underbarrel | vertical grip, angled grip, bipod (big bonus when crouched or prone) |
+| Rail | laser sight (visible beam), tactical light (lights the area ahead) |
+| Magazine | standard, extended, fast, drum (what's allowed depends on the weapon) |
+
+Weapons: M4A1, AK-47, G3, MP5, VECTOR, P90, M870 and AA-12 shotguns, M249 SAW, M24, M14 and M82 (pierces).
+Headshots do double damage. Unsuppressed fire wakes nearby enemies.
 
 ## How the art is made
 
@@ -34,6 +53,9 @@ On iPhone, use *Share > Add to Home Screen* for true fullscreen.
 Animations: idle, walk, sprint, crouch, crouch-walk, prone, crawl, stance transitions,
 reload (stand, crouch, prone, with a magazine drop), firing recoil, jump, landing and death.
 The enemy and the minigun boss come off the same rig.
+
+`art/weapons.lua` draws every gun, optic, muzzle device, grip, rail accessory and magazine as its own sprite.
+The soldiers are drawn weaponless on two layers (body, and head + near arm), and the game composes the chosen gun between them, so any combination shows up on the character.
 
 `art/env.lua` paints the dusk sky, parallax ruins, ground, props and effects.
 

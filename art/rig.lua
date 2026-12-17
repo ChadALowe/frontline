@@ -208,46 +208,10 @@ local function ik(ax, ay, tx, ty, l1, l2, sign)
   return mx + uy * h * sign, my - ux * h * sign, ax + ux * d, ay + uy * d
 end
 
--- ------------------------------------------------------------- weapons --
-local function rifleModel(Pl, mag)
-  local M, Pp = Pl.metal, Pl.poly
-  local t = {
-    { -12.5, -6.5, -1.4, 2.6, Pp, skew = 0 },          -- stock
-    { -6.5, -3.5, -1.0, 0.6, M },                      -- buffer tube
-    { -3.5, 5.0, -2.2, 0.2, M },                       -- upper receiver
-    { -3.5, 4.0, 0.2, 2.1, M, shift = 1 },             -- lower receiver
-    { -1.2, 2.6, -4.2, -2.2, M },                      -- optic
-    { 5.0, 12.0, -2.3, 1.0, Pp },                      -- handguard
-    { 12.0, 17.2, -1.2, 0.2, M },                      -- barrel
-    { 10.6, 11.8, -4.0, -2.3, M },                     -- front sight
-    { 17.2, 18.8, -1.7, 0.7, M, shift = 1 },           -- muzzle device
-    { -2.2, -0.2, 2.1, 5.2, Pp, skew = -0.38 },        -- pistol grip
-  }
-  if mag then t[#t + 1] = { 0.4, 3.0, 2.1, 7.4, M, skew = 0.32, shift = 1 } end
-  return t
-end
+-- ----------------------------------------------------- weapon grip points --
+-- Weapons are NOT baked into the sprites: the hands grip these points on the
+-- weapon's local frame and the game draws the real gun (art/weapons.lua) there.
 local RIFLE = { rear = { -1.6, 3.4 }, front = { 7.2, 1.6 }, muzzle = { 19.2, -0.5 }, well = { 1.8, 3.2 }, bolt = { -1.5, -1.4 } }
-local function magModel(Pl) return { { -1.3, 1.3, -2.6, 2.6, Pl.metal, skew = 0.32, shift = 1 } } end
-
-local function minigunModel(Pl, spin)
-  local M, B = Pl.metal, Pl.poly
-  local t = {
-    { -7.0, 6.0, -3.4, 3.4, M },                        -- housing
-    { -6.0, -2.0, 3.4, 9.5, B, skew = 0.0 },            -- ammo box (brass)
-    { -6.5, -3.0, 3.4, 7.5, M, skew = -0.3, shift = 1 },-- rear grip
-    { 1.0, 7.0, -6.4, -4.4, M, shift = 1 },             -- carry handle
-    { 6.0, 9.0, -3.8, 3.0, M, shift = 1 },              -- barrel clamp rear
-    { 9.0, 27.0, -2.6, 2.0, M },                        -- barrel cluster
-    { 19.0, 21.0, -3.0, 2.4, M, shift = 1 },            -- barrel clamp mid
-    { 27.0, 29.5, -3.0, 2.4, M, shift = 1 },            -- muzzle clamp
-  }
-  -- spinning barrel stripes
-  t[6].pix = function(sx, ly)
-    local band = floor((ly + 2.6) * 1.6 + spin) % 3
-    return band == 0 and M[5] or (band == 1 and M[3] or M[2])
-  end
-  return t
-end
 local MINIGUN = { rear = { -4.8, 5.4 }, front = { 4.0, -5.0 }, muzzle = { 30.0, -0.3 }, well = { 0, 3 }, bolt = { 0, -3 } }
 
 -- --------------------------------------------------------- pose / build --
@@ -376,7 +340,7 @@ local function build(P)
   if P.dropw and P.dropw > 0 then
     wpx, wpy, wpa = lerp(wx, P.dropx, P.dropw), lerp(wy, P.dropy, P.dropw), lerp(wa, P.dropa, P.dropw)
   end
-  model(wpx, wpy, wpa, WM(Pl, P.mag == "in"), true)
+  local splitId = partCounter   -- everything committed after this is drawn in FRONT of the weapon
 
   -- head
   local ha = P.ha
@@ -415,21 +379,14 @@ local function build(P)
   fx, fy = H(0.4, 1.0); local s2x, s2y = H(1.2, 3.6)
   capsule(fx, fy, s2x, s2y, 0.45, 0.45, Pl.strap, 0, false)
 
-  -- held magazine during reload
-  if P.mag == "hand" then
-    model(nA.wx + 0.4, nA.wy + 2.2, wa + 0.15, magModel(Pl), true)
-  end
   drawArm(nA, 0)
 
   outline(Pl.outline)
 
-  -- metadata in frame pixels
-  local mx, my = W(WEAP.muzzle[1], WEAP.muzzle[2])
-  local ex, ey = W(-0.5, -1.8)
-  local mX, mY = P2(mx, my)
-  local eX, eY = P2(ex, ey)
+  -- metadata in frame pixels: weapon transform, near-hand position, magazine state
+  local wX, wY = P2(wpx, wpy)
   local hX, hY = P2(nA.wx, nA.wy)
-  return { mx = mX, my = mY, ex = eX, ey = eY, hx = hX, hy = hY, wa = wa }
+  return { wx = wX, wy = wY, wa = wpa, hx = hX, hy = hY, mag = P.mag or "in", split = splitId }
 end
 
 -- ============================================================== POSES ====
@@ -633,13 +590,14 @@ local function generate(name, pal, opts)
   CHAR = pal
   FW, FH, AX, GY, K, RM = opts.fw, opts.fh, opts.ax, opts.gy, opts.k, opts.rm
   WEAP = opts.weapon == "minigun" and MINIGUN or RIFLE
-  WM = opts.weapon == "minigun" and function(P, m) return minigunModel(P, SPIN) end or rifleModel
   local spr = Sprite(FW, FH, ColorMode.RGB)
   spr.filename = name
-  local layer = spr.layers[1]; layer.name = "soldier"
+  local layer = spr.layers[1]; layer.name = "body"
+  local fore = spr:newLayer(); fore.name = "fore"     -- head, near arm: drawn over the weapon
   local meta = {}
   local fi = 0
   local tags = {}
+  local sheetsB, sheetsF = {}, {}
   for _, A in ipairs(ANIMS) do
     if not opts.only or opts.only[A.name] then
       local first = fi + 1
@@ -653,9 +611,25 @@ local function generate(name, pal, opts)
         local P = A.fn(t)
         if opts.pose then P = opts.pose(P, A.name) end
         local m = build(P)
-        local img = Image(FW, FH, ColorMode.RGB)
-        for k2, c in pairs(buf) do img:drawPixel(k2 % FW, floor(k2 / FW), c) end
+        local img, imgF = Image(FW, FH, ColorMode.RGB), Image(FW, FH, ColorMode.RGB)
+        for k2, c in pairs(buf) do
+          local x, y = k2 % FW, floor(k2 / FW)
+          local id = pid[k2]
+          if id and id > m.split then imgF:drawPixel(x, y, c)
+          else
+            img:drawPixel(x, y, c)
+            if not id then   -- silhouette outline: also on the front layer where it hugs front pixels
+              for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+                local nx, ny = x + d[1], y + d[2]
+                local nid = (nx >= 0 and nx < FW and ny >= 0 and ny < FH) and pid[idx(nx, ny)] or nil
+                if nid and nid > m.split then imgF:drawPixel(x, y, c); break end
+              end
+            end
+          end
+        end
         spr:newCel(layer, fi, img, Point(0, 0))
+        spr:newCel(fore, fi, imgF, Point(0, 0))
+        sheetsB[fi], sheetsF[fi] = img, imgF
         spr.frames[fi].duration = A.dur / 1000
         local ev = ""
         if A.extra.magdrop and P.mag == "none" and (i == 0 or A.fn((i - 1) / A.n).mag == "hand") then ev = "magdrop" end
@@ -664,8 +638,8 @@ local function generate(name, pal, opts)
           local tp = (i - 1) / A.n
           if (t % 0.5) < (1 / A.n) then ev = "step" end
         end
-        meta[#meta + 1] = string.format('{"mx":%.1f,"my":%.1f,"ex":%.1f,"ey":%.1f,"hx":%.1f,"hy":%.1f,"ev":"%s"}',
-          m.mx, m.my, m.ex, m.ey, m.hx, m.hy, ev)
+        meta[#meta + 1] = string.format('{"wx":%.1f,"wy":%.1f,"wa":%.3f,"hx":%.1f,"hy":%.1f,"mag":"%s","ev":"%s"}',
+          m.wx, m.wy, m.wa, m.hx, m.hy, m.mag, ev)
       end
       local tg = spr:newTag(first, fi); tg.name = A.name
       tags[#tags + 1] = string.format('"%s":{"from":%d,"n":%d,"ms":%d,"dist":%.3f,"hold":%s}', A.name, first - 1, A.n, A.dur,
@@ -673,6 +647,17 @@ local function generate(name, pal, opts)
     end
   end
   spr:saveAs(OUT .. "/" .. name .. ".aseprite")
+  -- sprite sheets for the game: 16 columns, one sheet for the body layer and one for the front layer
+  local COLS = 16
+  local rows = math.ceil(fi / COLS)
+  for _, pair in ipairs({ { "body", sheetsB }, { "fore", sheetsF } }) do
+    local sheet = Image(COLS * FW, rows * FH, ColorMode.RGB)
+    for i = 1, fi do sheet:drawImage(pair[2][i], Point(((i - 1) % COLS) * FW, floor((i - 1) / COLS) * FH)) end
+    local ss = Sprite(sheet.width, sheet.height, ColorMode.RGB)
+    ss.cels[1].image = sheet
+    ss:saveCopyAs(OUT .. "/" .. name .. "_" .. pair[1] .. ".png")
+    ss:close()
+  end
   local f = io.open(OUT .. "/" .. name .. ".meta.json", "w")
   f:write(string.format('{"fw":%d,"fh":%d,"ax":%d,"gy":%d,"scale":%.3f,"anims":{%s},"frames":[%s]}',
     FW, FH, AX, GY, K, table.concat(tags, ","), table.concat(meta, ",")))
