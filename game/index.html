@@ -170,6 +170,7 @@ const GRENADE = {
   blast: {
     player: { radius: 66, damage: 12 },    // grenades the player throws
     boss:   { radius: 56, damage: 42 },    // grenades the boss throws
+    enemy:  { radius: 56, damage: 38 },    // grenades soldiers throw
     selfScale: 0.5,         // share of damage your own grenade does to you
     bossHitScale: 1.6,      // extra damage vs the boss
     bossEdgeKeep: 0.4,      // boss damage kept at the very edge of the blast
@@ -177,6 +178,16 @@ const GRENADE = {
     originLift: 4,          // blast origin sits this far above the surface
   },
   bossFuse: 1.25,           // fuse on grenades the boss throws
+  enemy: {                  // soldier behaviour around grenades
+    fleeMargin: 24,         // run once a player grenade is this far inside (blast radius + margin)
+    fleeSpeed: 85, reactMin: 0.12, reactMax: 0.35,
+    carryChance: 0.4,       // chance a standing soldier carries a grenade
+    throwMin: 110, throwMax: 280, windup: 0.55, aimError: 24,
+    cdMin: 3.5, cdMax: 7,   // time between throws (also the initial wait)
+    flightMin: 0.8, flightMax: 1.3, flightPerPx: 1.4 / 230, fuseAfterLand: 0.3,   // flight time lobs high so the grenade clears cover
+    handX: 10, handY: 40,   // where the grenade leaves the soldier's hand
+    coverOnly: true,        // only throw when the player is behind a crate or barricade
+  },
   marker: {                 // warning ring drawn where an enemy grenade will explode
     color: [255, 80, 48], squash: 0.16, step: 2,   // ring is dashed, one pixel every N
     fillAlpha: 0.22, ringAlpha: 0.9, blinkFuse: 0.4, blinkRate: 14,
@@ -632,7 +643,8 @@ function newPlayer() {
 function newEnemy(x, kind, patrol) {
   return { x, y: GY, face: -1, kind, stance: kind === 'crouch' ? 'crouch' : 'stand', hp: 4, home: x, patrol,
     alert: false, vx: 0, phase: Math.random(), cd: rand(0.8, 1.6), burst: 0, burstCd: 0, ammo: 15, reload: null, gun: enemyGun(x),
-    shotT: -9, hurtT: 0, flash: 0, dead: false, deathT: 0, trans: null, lastFrame: -1, idleOff: Math.random() * 3 };
+    shotT: -9, hurtT: 0, flash: 0, dead: false, deathT: 0, trans: null, lastFrame: -1, idleOff: Math.random() * 3,
+    nades: kind === 'stand' && Math.random() < GRENADE.enemy.carryChance ? 1 : 0, nadeCd: rand(GRENADE.enemy.cdMin, GRENADE.enemy.cdMax), throwT: null, fleeing: false, fleeReact: null };
 }
 function reset() {
   props = []; boxes = [];
@@ -981,6 +993,32 @@ function enemyBox(e) {
   const h = e.stance === 'crouch' ? 38 : 50;
   return { x0: e.x - 7, x1: e.x + 7, y0: e.y - h, y1: e.y };
 }
+function grenadeThreat(e) {                             // nearest live player grenade whose blast would reach this soldier
+  const E = GRENADE.enemy, reach = GRENADE.blast.player.radius + E.fleeMargin;
+  let best = null, bd = reach;
+  for (const g of grenades) {
+    if (g.owner !== 'p' || g.dead) continue;
+    const d = Math.abs(g.x - e.x);
+    if (d < bd && Math.abs(g.y - e.y) < 60) { best = g; bd = d; }
+  }
+  return best;
+}
+function wantsToThrow(e, onScreen, ad) {
+  const E = GRENADE.enemy, p = player;
+  if (e.nades <= 0 || e.nadeCd > 0 || e.stance !== 'stand' || e.reload || e.trans || e.burst > 0 || e.hurtT > 0 || p.dead || !onScreen) return false;
+  if (ad < E.throwMin || ad > E.throwMax) return false;
+  if (!E.coverOnly) return true;
+  const pb = playerBox();
+  return boxes.some(b => segHitsBox(e.x, e.y - 30, (pb.x0 + pb.x1) / 2, (pb.y0 + pb.y1) / 2, b));
+}
+function throwEnemyNade(e) {
+  const E = GRENADE.enemy, p = player;
+  const fx = e.x + e.face * E.handX, fy = e.y - E.handY;
+  const tx = p.x + rand(-E.aimError, E.aimError), tt = clamp(Math.abs(tx - fx) * E.flightPerPx, E.flightMin, E.flightMax);
+  const gr = { x: fx, y: fy, vx: (tx - fx) / tt, vy: (GY - fy - 0.5 * GRENADE.gravity * tt * tt) / tt, fuse: tt + E.fuseAfterLand, rot: 0, owner: 'e', blastR: GRENADE.blast.enemy.radius };
+  gr.land = predictBlast(gr); gr.fuse0 = gr.fuse; grenades.push(gr);
+  e.nades--; e.nadeCd = rand(E.cdMin, E.cdMax); SFX.click();
+}
 function updateEnemy(e, dt) {
   e.flash -= dt; e.hurtT -= dt;
   if (e.dead) { e.deathT += dt; return; }
@@ -1010,19 +1048,40 @@ function updateEnemy(e, dt) {
     e.vx = 0;
   }
   let tv = 0;
-  if (!e.alert) {
+  // react to player grenades: standing soldiers drop what they are doing and run from the blast
+  const thr = e.stance === 'stand' && !e.trans ? grenadeThreat(e) : null;
+  if (!thr) { e.fleeing = false; e.fleeReact = null; }
+  else if (!e.fleeing) {
+    if (e.fleeReact === null) e.fleeReact = rand(GRENADE.enemy.reactMin, GRENADE.enemy.reactMax);
+    else if ((e.fleeReact -= dt) <= 0) {
+      e.fleeing = true; e.alert = true; e.burst = 0; e.reload = null; e.throwT = null;
+      if (onScreen) parts.push({ kind: 'label', x: e.x, y: e.y - 56, txt: '!', life: 0.7 });
+    }
+  }
+  e.nadeCd -= dt;
+  if (e.fleeing) {
+    e.face = thr.x === e.x ? e.face : sign(e.x - thr.x);       // turn and run from the grenade
+    tv = e.face * GRENADE.enemy.fleeSpeed;
+  } else if (!e.alert) {
     if (e.patrol > 0) {
       tv = e.face * 16;
       if (e.x > e.home + e.patrol) e.face = -1; else if (e.x < e.home - e.patrol) e.face = 1;
     }
   } else if (!p.dead) {
     e.face = sign(dx);
-    if (e.stance === 'stand' && !e.reload && !e.trans && e.burst <= 0) {
+    if (e.throwT !== null) {                                    // winding up a grenade throw
+      e.throwT -= dt;
+      if (e.throwT <= 0) { e.throwT = null; throwEnemyNade(e); e.cd = rand(0.8, 1.4); }
+    } else if (wantsToThrow(e, onScreen, ad)) {
+      e.throwT = GRENADE.enemy.windup;
+      parts.push({ kind: 'label', x: e.x, y: e.y - 56, txt: 'GRENADE!', life: 1.0 });
+    }
+    if (e.stance === 'stand' && !e.reload && !e.trans && e.burst <= 0 && e.throwT === null) {
       if (ad > 240) tv = e.face * 30; else if (ad < 90) tv = -e.face * 22;
     }
     // shooting: bursts of 2-4
     e.cd -= dt;
-    if (e.cd <= 0 && e.burst <= 0 && !e.reload && !e.trans && e.hurtT <= 0 && onScreen && ad < 300) {
+    if (e.cd <= 0 && e.burst <= 0 && e.throwT === null && !e.reload && !e.trans && e.hurtT <= 0 && onScreen && ad < 300) {
       if (e.ammo <= 0) { const name = e.stance === 'crouch' ? 'reloadcrouch' : 'reload'; const a = anim(META.enemy, name); e.reload = { name, t: 0, dur: a.n * a.ms / 1000 }; }
       else { e.burst = 2 + (Math.random() * 2 | 0); e.burstCd = 0; e.burstShot = 0; }
     }
@@ -1145,7 +1204,7 @@ function updateBoss(dt) {
       b.thrown++; b.t = 0.6;
       const tx = p.x + rand(-20, 20), fx = b.x + b.face * 10, fy = b.y - 56;
       const tt = 0.95, vx = (tx - fx) / tt, vy = (GY - fy - 0.5 * 700 * tt * tt) / tt;
-      const gr = { x: fx, y: fy, vx, vy, fuse: GRENADE.bossFuse, rot: 0, owner: 'b' };
+      const gr = { x: fx, y: fy, vx, vy, fuse: GRENADE.bossFuse, rot: 0, owner: 'b', blastR: GRENADE.blast.boss.radius };
       gr.land = predictBlast(gr); gr.fuse0 = gr.fuse; grenades.push(gr);
     } else if (b.t <= 0) { b.st = 'walk'; b.t = 1.2; }
   }
@@ -1205,7 +1264,7 @@ function stepGrenade(g, dt) {                             // shared by real gren
 function updateGrenades(dt) {
   for (const g of grenades) {
     if (stepGrenade(g, dt) === 'bounce') SFX.clink();
-    if (g.fuse <= 0) { g.dead = true; if (g.owner === 'p') explode(g.x, g.y + 2, GRENADE.blast.player.radius, GRENADE.blast.player.damage, 'player'); else explode(g.x, GY, GRENADE.blast.boss.radius, GRENADE.blast.boss.damage); }
+    if (g.fuse <= 0) { g.dead = true; if (g.owner === 'p') explode(g.x, g.y + 2, GRENADE.blast.player.radius, GRENADE.blast.player.damage, 'player'); else { const B = g.owner === 'e' ? GRENADE.blast.enemy : GRENADE.blast.boss; explode(g.x, GY, B.radius, B.damage); } }
   }
   grenades = grenades.filter(g => !g.dead);
 }
@@ -1215,7 +1274,7 @@ function predictBlast(g) {                               // where a grenade will
   return c.x;
 }
 function drawBlastMarker(g) {                             // dashed ground ring at the blast radius, filling in as the fuse burns
-  const M = GRENADE.marker, R = GRENADE.blast.boss.radius, rx = Math.round(R), ry = Math.round(R * M.squash);
+  const M = GRENADE.marker, R = g.blastR, rx = Math.round(R), ry = Math.round(R * M.squash);
   const cx = Math.floor(g.land) - camI, cy = GY - 1, k = 1 - Math.max(0, g.fuse) / g.fuse0;
   const blink = g.fuse < M.blinkFuse && Math.floor(g.fuse * M.blinkRate) % 2 === 0;
   const [r, gg, b] = M.color, col = a => `rgba(${r},${gg},${b},${a})`;

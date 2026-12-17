@@ -97,6 +97,7 @@ const GRENADE = {
   blast: {
     player: { radius: 66, damage: 12 },    // grenades the player throws
     boss:   { radius: 56, damage: 42 },    // grenades the boss throws
+    enemy:  { radius: 56, damage: 38 },    // grenades soldiers throw
     selfScale: 0.5,         // share of damage your own grenade does to you
     bossHitScale: 1.6,      // extra damage vs the boss
     bossEdgeKeep: 0.4,      // boss damage kept at the very edge of the blast
@@ -104,6 +105,16 @@ const GRENADE = {
     originLift: 4,          // blast origin sits this far above the surface
   },
   bossFuse: 1.25,           // fuse on grenades the boss throws
+  enemy: {                  // soldier behaviour around grenades
+    fleeMargin: 24,         // run once a player grenade is this far inside (blast radius + margin)
+    fleeSpeed: 85, reactMin: 0.12, reactMax: 0.35,
+    carryChance: 0.4,       // chance a standing soldier carries a grenade
+    throwMin: 110, throwMax: 280, windup: 0.55, aimError: 24,
+    cdMin: 3.5, cdMax: 7,   // time between throws (also the initial wait)
+    flightMin: 0.8, flightMax: 1.3, flightPerPx: 1.4 / 230, fuseAfterLand: 0.3,   // flight time lobs high so the grenade clears cover
+    handX: 10, handY: 40,   // where the grenade leaves the soldier's hand
+    coverOnly: true,        // only throw when the player is behind a crate or barricade
+  },
   marker: {                 // warning ring drawn where an enemy grenade will explode
     color: [255, 80, 48], squash: 0.16, step: 2,   // ring is dashed, one pixel every N
     fillAlpha: 0.22, ringAlpha: 0.9, blinkFuse: 0.4, blinkRate: 14,
