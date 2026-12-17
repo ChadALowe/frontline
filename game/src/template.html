@@ -16,7 +16,7 @@ canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;curso
 /* ---- touch controls (shown only on touch devices) ---- */
 #touch{position:fixed;inset:0;pointer-events:none;display:none;z-index:2}
 .touch #touch{display:block}
-.touch.menu #touch,.touch.menu #gearbtn{display:none}
+.touch.menu #touch,.touch.menu #gearbtn,.touch.menu #pausebtn{display:none}
 .touch canvas{cursor:default}
 #stickZone{position:absolute;left:0;bottom:0;width:42%;height:78%;pointer-events:auto;touch-action:none}
 #stickBase{position:absolute;width:116px;height:116px;margin:-58px 0 0 -58px;border-radius:50%;
@@ -43,6 +43,10 @@ canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;curso
 #gearbtn{position:fixed;z-index:3;top:calc(8px + env(safe-area-inset-top));left:calc(50px + env(safe-area-inset-left));height:34px;padding:0 10px;
   border-radius:8px;border:2px solid rgba(232,224,200,.35);background:rgba(18,19,15,.5);color:#e8e0c8;font:bold 11px/1 monospace;letter-spacing:1px;display:none;align-items:center;touch-action:none}
 .touch #gearbtn{display:flex}
+#pausebtn{position:fixed;z-index:3;top:calc(8px + env(safe-area-inset-top));left:calc(116px + env(safe-area-inset-left));width:34px;height:34px;
+  border-radius:8px;border:2px solid rgba(232,224,200,.35);background:rgba(18,19,15,.5);color:#e8e0c8;font:bold 13px/1 monospace;display:none;
+  align-items:center;justify-content:center;padding:0;touch-action:none}
+.touch #pausebtn{display:flex}
 #fs{position:fixed;z-index:3;top:calc(8px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));width:34px;height:34px;
   border-radius:8px;border:2px solid rgba(232,224,200,.35);background:rgba(18,19,15,.5);color:#e8e0c8;font:16px/1 monospace;display:none;
   align-items:center;justify-content:center;padding:0;touch-action:none}
@@ -58,15 +62,16 @@ canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block;curso
 <body><canvas id="screen"></canvas>
 <div id="touch">
   <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div><div id="stickHint"></div></div>
-  <div class="btn" id="b-fire" data-key="KeyJ">FIRE</div>
-  <div class="btn" id="b-jump" data-key="Space">JUMP</div>
-  <div class="btn" id="b-reload" data-key="KeyR">RLD</div>
-  <div class="btn" id="b-crouch" data-key="KeyS">CRCH</div>
-  <div class="btn" id="b-prone" data-key="KeyC">PRONE</div>
-  <div class="btn" id="b-nade" data-key="KeyG">NADE</div>
-  <div class="btn" id="b-swap" data-key="KeyQ">SWAP</div>
+  <div class="btn" id="b-fire" data-key="T_fire">FIRE</div>
+  <div class="btn" id="b-jump" data-key="T_jump">JUMP</div>
+  <div class="btn" id="b-reload" data-key="T_reload">RLD</div>
+  <div class="btn" id="b-crouch" data-key="T_crouch">CRCH</div>
+  <div class="btn" id="b-prone" data-key="T_prone">PRONE</div>
+  <div class="btn" id="b-nade" data-key="T_nade">NADE</div>
+  <div class="btn" id="b-swap" data-key="T_swap">SWAP</div>
 </div>
 <button id="gearbtn" aria-label="Open gear">GEAR</button>
+<button id="pausebtn" aria-label="Pause">II</button>
 <button id="fs" aria-label="Toggle fullscreen">&#x26F6;</button>
 <div id="rotate"><div class="phone"></div>ROTATE YOUR DEVICE<br><small>FRONTLINE PLAYS IN LANDSCAPE</small></div>
 <script>/*DATA*/</script>

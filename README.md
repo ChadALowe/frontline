@@ -12,13 +12,15 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | A / D | Move |
 | Shift | Sprint |
 | Space | Jump |
-| S | Crouch / stand |
+| S | Crouch / stand (while sprinting: slide) |
 | C | Go prone |
 | J or click | Fire |
 | R | Reload |
 | Q | Swap primary / secondary |
 | G | Hold to charge and aim the grenade arc, release to throw (tap = short lob) |
+| B | Hold to steady your breath (stops sway, only while still) |
 | Tab | Field gear (change attachments mid-mission) |
+| Esc / P | Pause menu: volume, shake, reticle, hints, slow motion, key remapping, restart |
 | M | Mute |
 | F | Fullscreen |
 
@@ -43,6 +45,17 @@ Every weapon takes attachments, and each one changes both the stats and how the 
 
 Weapons: M4A1, AK-47, G3, MP5, VECTOR, P90, M870 and AA-12 shotguns, M249 SAW, M24, M14 and M82 (pierces).
 Headshots do double damage. Unsuppressed fire wakes nearby enemies.
+
+## Mission, enemies and systems
+
+All of this is code-only and tuned from named keys in `game/src/config.js` (and `weapons.js` for grenades); `game/src/systems.js` holds the logic.
+
+- **Mission flow:** six objectives (advance, clear the roadblock, defend the radio, clear the compound, reach the arena, destroy the boss) with gates that hold you until each zone is done, checkpoints after each objective, and limited respawns.
+- **Enemy types:** rifleman, armored (head shots matter), rusher (melee), flanker (comes in behind you) and sniper (laser tell, then a heavy shot, so keep moving or get low). They take cover, suppress, shout for help and react to grenades.
+- **Boss:** three phases with telegraphed slam and charge attacks, a stagger window when you burst it down, and reinforcements.
+- **Combat feel:** hit markers, kill-streak banners, slow motion on headshot-streaks, grenade multi-kills and the boss kill, recoil build-up, sway and breath hold, near-miss suppression, and cover from crouching or prone behind crates and sandbags.
+- **World:** explosive barrels that chain, breakable crates, armor plates, damage boost and matched-ammo pickups, a slide, and weather (clear, rain, fog, night) that rotates automatically or can be fixed on the gear screen.
+- **Progression:** difficulty (easy, normal, hard, veteran with no regen or respawns), a scored end screen with a grade, career stats, and weapons, armor and grenades unlocked by lifetime kills. Settings, key bindings and profile persist in `localStorage`.
 
 ## How the art is made
 
@@ -70,4 +83,4 @@ bash build.sh
 ```
 
 This runs both Aseprite scripts, exports the sprite sheets and packs everything into `game/index.html`.
-Game code lives in `game/src/game.js`. `art/preview.lua` renders contact sheets of chosen frames.
+Game code lives in `game/src/` (`weapons.js`, `config.js`, `game.js`, `ui.js`, `systems.js`, packed in that order). `art/preview.lua` renders contact sheets of chosen frames.

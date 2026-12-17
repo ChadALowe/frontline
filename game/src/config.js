@@ -1,0 +1,197 @@
+// =============================================================================
+//  FRONTLINE - gameplay tuning.  Every number the new gameplay systems use is a
+//  named key here (nothing is hard-coded in game.js / systems.js).
+//  Concatenated after weapons.js and before game.js.
+// =============================================================================
+
+// ----------------------------------------------------------- enemy types ----
+// hold = [too-close, too-far] range band (px): inside it the soldier stands and shoots,
+// outside it he retreats / advances.  burst = shots per burst.  head = headshot multiplier.
+const ENEMY_TYPES = {
+  rifle:   { n: 'RIFLEMAN', hp: 4,  advance: 30, retreat: 22, hold: [90, 240], range: 300, burst: [2, 4], cd: [1.3, 2.4], dmg: 9, err: 0.2, body: 1,   head: 2,
+             tint: null, score: 100, gunPool: null, moveFiring: false, crouches: true,  shout: 170, drop: { ammo: 0.45, med: 0.15, nade: 0.12 } },
+  armor:   { n: 'HEAVY',    hp: 12, advance: 24, retreat: 10, hold: [70, 200], range: 280, burst: [3, 5], cd: [1.0, 1.8], dmg: 10, err: 0.22, body: 0.55, head: 1.6,
+             tint: ['#4a6a9a', 0.42], score: 250, gunPool: ['m249', 'g3', 'ak47'], moveFiring: false, crouches: false, shout: 190, drop: { armor: 0.7, ammo: 0.4, med: 0.25 } },
+  rusher:  { n: 'RUSHER',   hp: 5,  advance: 92, retreat: 0,  hold: [10, 22],  range: 190, burst: [2, 3], cd: [0.7, 1.3], dmg: 7, err: 0.3, body: 1,   head: 2,
+             tint: ['#b0602a', 0.45], score: 150, gunPool: ['mp5', 'vector', 'p90'], moveFiring: true, crouches: false, shout: 130, melee: { range: 16, dmg: 18, cd: 0.7 }, drop: { med: 0.3, ammo: 0.3 } },
+  flanker: { n: 'FLANKER',  hp: 5,  advance: 56, retreat: 18, hold: [50, 210], range: 280, burst: [2, 4], cd: [1.1, 2.0], dmg: 9, err: 0.2, body: 1,   head: 2,
+             tint: ['#3a8a62', 0.4],  score: 200, gunPool: ['ak47', 'm4a1', 'mp5'], moveFiring: false, crouches: true,  shout: 150, drop: { ammo: 0.4, boost: 0.15 } },
+  sniper:  { n: 'SNIPER',   hp: 4,  advance: 0,  retreat: 0,  hold: [0, 9999], range: 420, burst: [1, 1], cd: [2.4, 3.6], dmg: 34, err: 0, body: 1,  head: 2,
+             tint: ['#8a7a2e', 0.42], score: 300, gunPool: ['m24'], moveFiring: false, crouches: false, shout: 0,
+             snipe: { minRange: 150, aimTime: 1.15, lockTime: 0.4, speed: 780, trail: 24 }, drop: { ammo: 0.8, boost: 0.35, med: 0.2 } },
+};
+const ENEMY_KIND_TYPE = { stand: 'rifle', crouch: 'rifle' };      // level 'kind' -> default type
+
+// --------------------------------------------------------- AI behaviours ----
+const AI = {
+  flinchTime: 0.8,           // a near miss makes a soldier flinch this long
+  crouchChance: 0.5,         // chance a near miss makes a standing soldier drop into a crouch
+  nearMiss: 14,              // bullet closer than this to a soldier counts as a near miss
+  standBack: [2.5, 4.5],     // seconds a soldier stays crouched before standing again
+  shoutDelay: [0.25, 0.6],   // time before shouted-at soldiers join the fight
+  shoutLabel: '!',
+};
+
+// ----------------------------------------------- suppression and cover ------
+const SUPPRESS = {
+  radius: 20,                // enemy bullet passing this close adds suppression
+  perBullet: 0.1, max: 1, decay: 0.35,
+  spread: 0.05,              // extra aim spread at full suppression
+  vignette: 0.4,             // screen-edge darkness at full suppression
+  coverScale: 0.5,           // share of suppression that gets through while in cover
+  coverRange: 24,            // distance to a low wall that counts as cover (crouched or prone)
+  coverMin: { crouch: 18, prone: 10 },   // wall height needed to count as cover for each stance
+  coverRegenDelay: 2,        // seconds before health regenerates while in cover
+};
+
+// --------------------------------------------------- hit feedback ----------
+const FEEDBACK = {
+  hitLife: 0.14, killLife: 0.3, hitSize: 3, killSize: 5,
+  streakWindow: 2.6, streakShow: 1.6,
+  streakNames: ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE'],
+  slowmo: {
+    multiKill: { kills: 3, scale: 0.35, secs: 0.7 },    // one blast kills this many
+    longHead:  { range: 250, scale: 0.45, secs: 0.5 },  // headshot kill from this far
+    boss:      { scale: 0.25, secs: 1.4 },
+  },
+};
+
+// ------------------------------------------------- recoil, sway, breath -----
+const RECOIL = {
+  perKick: 0.55, max: 2.2, recover: 3.2,   // recoil builds with each shot and recovers over time
+  climb: 0.022,                             // rad of upward muzzle climb per recoil point
+  spreadGain: 0.25,                         // extra spread multiplier per recoil point
+  stance: { stand: 1, crouch: 0.75, prone: 0.5 },
+  swayAmp: { stand: 0.014, crouch: 0.009, prone: 0.004 },
+  swayMove: 2.0, swayBipod: 0.3, swayScope: 1.5, swayWinded: 1.7,
+  swayFreq: [1.9, 3.1],
+  breath: { max: 2.5, cooldown: 1.6, regen: 0.8, stillSpeed: 8 },
+  reticleDist: 120, reticleColor: '#ffe9a0',
+};
+
+// ------------------------------------------------------------- slide --------
+const SLIDE = { speed: 150, time: 0.6, cooldown: 0.8, minSpeed: 70, dustEvery: 0.06 };
+
+// ------------------------------------------------- props: hp / drops --------
+const PROPS = {
+  crate:    { hp: 28,  drop: 0.5,  debris: ['#6a4a2a', '#8a6a3a', '#3e2c18'] },
+  sandbags: { hp: 110, drop: 0,    debris: ['#8a7a58', '#6a5e42', '#4a4030'] },
+  barrel:   { hp: 18,  drop: 0,    debris: ['#4a4e52', '#6a6e72', '#2a2c30'] },
+  explosiveBarrelHp: 5,
+  damageFrom: { p: 1, e: 0.15, b: 0.15 },   // bullet damage scale by owner
+  blastScale: 1.4,                           // prop damage per point of explosion damage
+  barrel: { radius: 74, damage: 46, chainDelay: [0.1, 0.28], bossScale: 0.6, smoke: 0.12 },
+  crackColor: '#1c130b', stripe: ['#b02a20', '#e0b03a'],
+  scorch: { rx: 26, ry: 4, color: 'rgba(12,9,7,.45)' },
+};
+
+// -------------------------------------------------------- pickups -----------
+const PICKUPS = {
+  armor: { gain: 25, max: 50, label: '+25 ARMOR' },
+  boost: { mult: 1.5, secs: 12, label: 'DAMAGE BOOST' },
+  med:   { heal: 40, label: '+40 HP' },
+  nade:  { cap: 6, label: '+1 FRAG' },
+  ammo:  { otherShare: 0.5, capMags: 8, floor: 15, minCap: 48 },
+  carriedGrenadeDrop: 1,        // a soldier killed while still carrying a grenade always drops one
+};
+
+// ---------------------------------------------------------- difficulty ------
+const DIFFICULTY = {
+  order: ['easy', 'normal', 'hard', 'veteran'],
+  easy:    { n: 'EASY',    d: 'LESS DAMAGE, MORE DROPS, INFINITE RESPAWNS', enemyHp: 0.75, enemyDmg: 0.6, enemyErr: 1.3, drops: 1.4, regen: true,  regenDelay: 3, lives: 99, score: 0.6, carry: 0.25, bossHp: 0.8 },
+  normal:  { n: 'NORMAL',  d: 'THE INTENDED FIGHT, 3 RESPAWNS',             enemyHp: 1,    enemyDmg: 1,   enemyErr: 1,   drops: 1,   regen: true,  regenDelay: 4, lives: 3,  score: 1,   carry: 0.4,  bossHp: 1 },
+  hard:    { n: 'HARD',    d: 'TOUGHER AND ACCURATE, 1 RESPAWN',            enemyHp: 1.3,  enemyDmg: 1.3, enemyErr: 0.75, drops: 0.8, regen: true,  regenDelay: 6, lives: 1,  score: 1.5, carry: 0.55, bossHp: 1.25 },
+  veteran: { n: 'VETERAN', d: 'NO HEALTH REGEN, NO RESPAWNS',               enemyHp: 1.5,  enemyDmg: 1.6, enemyErr: 0.6, drops: 0.65, regen: false, regenDelay: 0, lives: 0,  score: 2.2, carry: 0.7,  bossHp: 1.5 },
+};
+
+// ----------------------------------------------------------- weather --------
+const WEATHER = {
+  order: ['auto', 'clear', 'rain', 'fog', 'night'],
+  names: { auto: 'AUTO', clear: 'CLEAR', rain: 'RAIN', fog: 'FOG', night: 'NIGHT' },
+  desc:  { auto: 'CHANGES EVERY MISSION', clear: 'DUSK, GOOD VISIBILITY', rain: 'HEAVY RAIN AND THUNDER', fog: 'THICK FOG, SHORT SIGHT LINES', night: 'DARK. FLASHES AND LIGHTS ONLY' },
+  autoCycle: ['clear', 'rain', 'night', 'fog'],
+  rain: { drops: 150, speed: [250, 340], slant: 0.3, len: 5, color: 'rgba(170,190,215,.55)', tint: 'rgba(30,40,60,.18)',
+          lightning: { every: [6, 14], flash: 0.35, thunderDelay: [0.5, 1.8] } },
+  fog:  { color: [150, 150, 162], base: 0.32, drift: 8, bands: 4 },
+  night:{ color: [5, 9, 22], alpha: 0.66, halo: 34, haloAlpha: 0.55 },
+};
+
+// -------------------------------------------------------------- boss --------
+const BOSS = {
+  hp: 140,
+  phases: [0.66, 0.33],                        // hp fractions that start phase 2 and 3
+  attacks: [                                   // weighted attack choice per phase
+    { fire: 70, slam: 30 },
+    { fire: 35, slam: 20, charge: 25, grenade: 20 },
+    { fire: 30, slam: 20, charge: 30, grenade: 20 },
+  ],
+  charge: { tell: 0.9, speed: 215, maxTime: 1.1, hit: 40, hitRange: 24, airClear: 28, recover: 1.0, recoverVuln: 1.3 },
+  slam:   { tell: 0.7, speed: 170, life: 1.8, dmg: 25, height: 12, recover: 0.7 },
+  stagger:{ dmg: 26, window: 1.6, time: 1.4, vuln: 1.5, cooldown: 6 },
+  adds:   { count: [3, 3], types: ['rifle', 'rusher', 'rifle', 'flanker'], edge: 36 },
+  fireRate: [0.085, 0.07, 0.06], fireTime: [1.8, 2.3, 2.6], walkSpeed: [22, 28, 34],
+};
+
+// ------------------------------------------------------ mission / scoring ---
+const MISSION = {
+  name: 'OPERATION DUSKFALL',
+  objectives: [
+    { id: 'road',   type: 'reach',  x: 900,  text: 'ADVANCE TO THE ROAD',          score: 300 },
+    { id: 'block',  type: 'clear',  zone: [900, 1800],  gate: 1800, text: 'CLEAR THE ROADBLOCK',   score: 500 },
+    { id: 'radio',  type: 'defend', x: 2500, r: 90, secs: 24, gate: 2700, text: 'HOLD THE RADIO POST', score: 800,
+      waves: { every: 5.5, count: [1, 2], maxAlive: 6, types: ['rifle', 'rifle', 'rusher', 'flanker'] } },
+    { id: 'ruins',  type: 'clear',  zone: [2700, 3800], gate: 3800, text: 'SECURE THE RUINS',      score: 600 },
+    { id: 'arena',  type: 'reach',  x: 3940, text: 'REACH THE COMMAND POST',       score: 400 },
+    { id: 'boss',   type: 'boss',   text: 'ELIMINATE THE COMMANDER',                score: 2500 },
+  ],
+  gateColor: '#e05040', radio: { color: [90, 200, 160] },
+  flankers: [                                   // spawn behind the player when this x is crossed
+    { x: 1250, type: 'flanker' }, { x: 2050, type: 'flanker' }, { x: 3050, type: 'flanker' }, { x: 3350, type: 'rusher' },
+  ],
+  respawnInvuln: 1.6,                           // seconds of invulnerability after a respawn
+  checkpointHp: 0.7,                            // health restored to at least this on respawn
+  respawnClear: 200,                            // soldiers this close to a checkpoint stand down
+};
+
+const SCORE = {
+  headshot: 50, streak: 25, multiKill: 100, barrelKill: 75, boss: 0,
+  perDamageTaken: 1.2, respawn: 750, accuracy: 8, parTime: 420, perSecondUnderPar: 6,
+  grades: [['S', 10500], ['A', 8000], ['B', 5800], ['C', 3600]], lowest: 'D',
+};
+
+// --------------------------------------------------------- progression ------
+const UNLOCK = {                                  // total career kills needed; anything missing is unlocked from the start
+  weapons: { vector: 8, g3: 20, m14: 35, p90: 50, aa12: 75, m249: 110, m24: 150, m82: 220 },
+  armor:   { heavy: 30 },
+  grenades:{ 1: 15 },
+};
+
+// -------------------------------------------------------- settings / keys ---
+const SETTINGS_DEFAULT = { volume: 1, shake: 1, reticle: true, hints: true, slowmo: true, difficulty: 'normal', weather: 'auto' };
+const DEFAULT_BIND = {
+  left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], jump: ['Space', 'KeyW', 'ArrowUp'],
+  crouch: ['KeyS', 'ArrowDown'], prone: ['KeyC', 'ControlLeft', 'KeyZ'], sprint: ['ShiftLeft', 'ShiftRight'],
+  fire: ['KeyJ', 'KeyK'], reload: ['KeyR'], swap: ['KeyQ'], nade: ['KeyG'], steady: ['KeyB'],
+  gear: ['Tab', 'KeyL'], pause: ['Escape', 'KeyP'], mute: ['KeyM'],
+};
+const BIND_NAMES = {
+  left: 'MOVE LEFT', right: 'MOVE RIGHT', jump: 'JUMP', crouch: 'CROUCH / SLIDE', prone: 'PRONE', sprint: 'SPRINT',
+  fire: 'FIRE', reload: 'RELOAD', swap: 'SWAP GUN', nade: 'GRENADE', steady: 'STEADY AIM', gear: 'GEAR', pause: 'PAUSE', mute: 'MUTE',
+};
+const BIND_ALWAYS = { fire: ['Mouse'] };              // inputs that always work in addition to the bound key
+
+// ------------------------------------------------------------- hints --------
+const HINT_TIME = 4.2;
+const HINTS = [
+  ['enemy',   'HOSTILES AHEAD. [fire] TO ENGAGE'],
+  ['reload',  'MAGAZINE EMPTY. [reload] TO RELOAD'],
+  ['cover',   'UNDER FIRE. CROUCH [crouch] OR GO PRONE [prone] BEHIND COVER'],
+  ['nade',    'HOLD [nade] TO AIM A GRENADE, RELEASE TO THROW'],
+  ['slide',   'SPRINT THEN PRESS [crouch] TO SLIDE'],
+  ['barrel',  'RED BARRELS EXPLODE. SHOOT ONE NEAR ENEMIES'],
+  ['sniper',  'SNIPER LASER. BREAK THE LINE OF SIGHT OR MOVE'],
+  ['steady',  'HOLD [steady] TO STEADY YOUR AIM WHILE STILL'],
+  ['gate',    'OBJECTIVE ZONE. COMPLETE IT TO OPEN THE ROAD'],
+  ['boss',    'THE COMMANDER TELEGRAPHS HIS BIG ATTACKS. WATCH FOR THE WARNING'],
+  ['pickup',  'WALK OVER DROPS TO COLLECT THEM'],
+];

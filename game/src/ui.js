@@ -13,19 +13,26 @@ function uiOpen(mode) {
   state = mode;
 }
 function uiCfg() { return UI.tab === 0 ? LOADOUT.primary : LOADOUT.secondary; }
-function uiRowCount() { return UI.tab === 2 ? 2 : 6; }
+function uiRowCount() { return UI.tab === 2 ? 4 : 6; }
 function uiOptions(cfg, slot) {
   const al = allowedAtt(cfg.id, slot);
   return slot === 'mag' ? al.slice() : [null, ...al];
 }
 function uiCycle(dir) {
   if (UI.tab === 2) {
-    if (UI.row === 0) { const i = ARMOR_ORDER.indexOf(LOADOUT.armor); LOADOUT.armor = ARMOR_ORDER[(i + dir + 3) % 3]; }
-    else LOADOUT.gren = (LOADOUT.gren + dir + GRENADES.length) % GRENADES.length;
-    SFX.click(); saveLoadout(); return;
+    const next = (n, cur, ok) => { let i = cur; for (let k = 0; k < n; k++) { i = (i + dir + n) % n; if (ok(i)) return i; } return cur; };
+    if (UI.row === 0) { const i = next(ARMOR_ORDER.length, ARMOR_ORDER.indexOf(LOADOUT.armor), j => armorUnlocked(ARMOR_ORDER[j])); LOADOUT.armor = ARMOR_ORDER[i]; }
+    else if (UI.row === 1) LOADOUT.gren = next(GRENADES.length, LOADOUT.gren, grenUnlocked);
+    else if (UI.row === 2) SETTINGS.difficulty = DIFFICULTY.order[next(DIFFICULTY.order.length, DIFFICULTY.order.indexOf(SETTINGS.difficulty), () => true)];
+    else SETTINGS.weather = WEATHER.order[next(WEATHER.order.length, WEATHER.order.indexOf(SETTINGS.weather), () => true)];
+    SFX.click(); saveLoadout(); saveSettings(); return;
   }
   const cfg = uiCfg();
-  if (UI.row === 0) { const i = WORDER.indexOf(cfg.id); uiSetWeapon((i + dir + WORDER.length) % WORDER.length); return; }
+  if (UI.row === 0) {
+    let i = WORDER.indexOf(cfg.id);
+    for (let k = 0; k < WORDER.length; k++) { i = (i + dir + WORDER.length) % WORDER.length; if (weaponUnlocked(WORDER[i])) break; }
+    uiSetWeapon(i); return;
+  }
   const slot = ATT_ROWS[UI.row], opts = uiOptions(cfg, slot);
   if (opts.length <= 1) return;
   let i = opts.indexOf(cfg.att[slot]); if (i < 0) i = 0;
@@ -34,6 +41,7 @@ function uiCycle(dir) {
 }
 function uiSetWeapon(i) {
   const cfg = uiCfg(), id = WORDER[i];
+  if (!weaponUnlocked(id)) { SFX.click(); return; }
   if (cfg.id !== id) {
     cfg.id = id;
     for (const sl of SLOTS) { const v = cfg.att[sl]; if (v && !allowedAtt(id, sl).includes(v)) cfg.att[sl] = sl === 'mag' ? 'std' : null; }
@@ -195,31 +203,45 @@ function uiDraw() {
     { const bw = META.weapons.weapons[id].bare[0], gsc = (bw + 16) * 1.5 <= 71 ? 1.5 : 1;
       drawGunAt(newGunCfg(id), x + 37.5 - ((bw - 16) / 2) * gsc, y + 13, gsc); }
     text(c, WDEF[id].n.replace(' SAW', ''), x + 3, y + 23, sel ? '#f0e4c0' : '#8a8478');
+    if (!weaponUnlocked(id)) {
+      c.fillStyle = 'rgba(8,9,11,.78)'; c.fillRect(x + 1, y + 1, 73, 29);
+      text(c, 'LOCKED', x + 37 - (textW('LOCKED') >> 1), y + 8, '#c86050');
+      const r = UNLOCK.weapons[id] + ' KILLS'; text(c, r, x + 37 - (textW(r) >> 1), y + 18, '#8a8478');
+    }
     if (UI.row === 0 && sel) { c.fillStyle = '#c8d890'; c.fillRect(x + 1, y + 1, 3, 1); c.fillRect(x + 1, y + 1, 1, 3); }
   });
   uiFooter();
 }
 function uiDrawGear() {
   const c = hctx;
-  const grp = (label, y, items, sel, rowI, pick) => {
-    text(c, label, 8, y, '#7e786a');
+  // one row of option boxes: items = [{n, d, locked, lock}], returns nothing; clicking a box picks it
+  const grp = (label, y, items, sel, rowI, pick, o = {}) => {
+    const h = o.h || 44, w = o.w || 102, step = o.step || w + 4, focus = UI.row === rowI;
+    text(c, label, 8, y, focus ? '#c8d890' : '#7e786a');
     items.forEach((it, i) => {
-      const x = 8 + i * 106, w = 102;
-      UI.regions.push({ x, y: y + 10, w, h: 44, fn: () => { UI.row = rowI; pick(i); SFX.click(); saveLoadout(); } });
-      const on = sel === i;
-      c.fillStyle = on ? '#2c3320' : '#181a1e'; c.fillRect(x, y + 10, w, 44);
-      c.fillStyle = on ? '#9ab04a' : '#2a2d33'; c.fillRect(x, y + 10, w, 1); c.fillRect(x, y + 53, w, 1); c.fillRect(x, y + 10, 1, 44); c.fillRect(x + w - 1, y + 10, 1, 44);
-      text(c, it.n, x + 6, y + 17, on ? '#f0e4c0' : '#a09a88', 1);
-      wrapText(it.d, 24).forEach((l, j) => text(c, l, x + 6, y + 29 + j * 8, on ? '#c8d890' : '#6a6a64'));
+      const x = 8 + i * step, on = sel === i;
+      UI.regions.push({ x, y: y + 10, w, h, fn: () => { UI.row = rowI; if (it.locked) { SFX.click(); return; } pick(i); SFX.click(); saveLoadout(); saveSettings(); } });
+      c.fillStyle = on ? '#2c3320' : '#181a1e'; c.fillRect(x, y + 10, w, h);
+      c.fillStyle = on ? '#9ab04a' : (focus ? '#3a4228' : '#2a2d33'); c.fillRect(x, y + 10, w, 1); c.fillRect(x, y + 9 + h, w, 1); c.fillRect(x, y + 10, 1, h); c.fillRect(x + w - 1, y + 10, 1, h);
+      text(c, it.n, x + 6, y + 17, it.locked ? '#5a5a58' : on ? '#f0e4c0' : '#a09a88', 1);
+      if (it.locked) text(c, it.lock, x + 6, y + 27, '#c86050');
+      else if (it.d) wrapText(it.d, 24).forEach((l, j) => text(c, l, x + 6, y + 29 + j * 8, on ? '#c8d890' : '#6a6a64'));
     });
   };
-  grp('ARMOR', 30, ARMOR_ORDER.map(k => ARMOR[k]), ARMOR_ORDER.indexOf(LOADOUT.armor), 0, i => { LOADOUT.armor = ARMOR_ORDER[i]; });
-  grp('GRENADES', 100, GRENADES.map((g, i) => ({ n: g.n, d: g.c ? g.c + ' FRAGMENTATION GRENADES' : 'NO GRENADES, EXTRA AMMO' })), LOADOUT.gren, 1, i => { LOADOUT.gren = i; });
+  grp('ARMOR', 26, ARMOR_ORDER.map(k => ({ n: ARMOR[k].n, d: ARMOR[k].d, locked: !armorUnlocked(k), lock: unlockText('armor', k) })), ARMOR_ORDER.indexOf(LOADOUT.armor), 0, i => { LOADOUT.armor = ARMOR_ORDER[i]; });
+  grp('GRENADES', 84, GRENADES.map((g, i) => ({ n: g.n, d: g.c ? g.c + ' FRAGMENTATION GRENADES' : 'NO GRENADES, EXTRA AMMO', locked: !grenUnlocked(i), lock: unlockText('grenades', i) })), LOADOUT.gren, 1, i => { LOADOUT.gren = i; });
+  grp('DIFFICULTY', 142, DIFFICULTY.order.map(k => ({ n: DIFFICULTY[k].n })), DIFFICULTY.order.indexOf(SETTINGS.difficulty), 2, i => { SETTINGS.difficulty = DIFFICULTY.order[i]; }, { h: 18, w: 76, step: 80 });
+  grp('WEATHER', 176, WEATHER.order.map(k => ({ n: WEATHER.names[k] })), WEATHER.order.indexOf(SETTINGS.weather), 3, i => { SETTINGS.weather = WEATHER.order[i]; }, { h: 18, w: 60, step: 64 });
+  const desc = UI.row === 3 ? WEATHER.desc[SETTINGS.weather] : DIFFICULTY[SETTINGS.difficulty].d;
+  wrapText(desc, 60).forEach((l, i) => text(c, l, 8, 212 + i * 8, '#a8a290'));
   c.fillStyle = '#101216'; c.fillRect(330, 26, 142, 134); c.fillStyle = '#23262b'; c.fillRect(330, 26, 142, 1); c.fillRect(330, 159, 142, 1);
   drawSoldierPreview(LOADOUT.primary, 400, 150);
-  text(c, 'PRIMARY ' + WDEF[LOADOUT.primary.id].n, 8, 176, '#8a8478');
-  text(c, 'SECONDARY ' + WDEF[LOADOUT.secondary.id].n, 8, 186, '#8a8478');
-  text(c, 'SPEED X' + (ARMOR[LOADOUT.armor].speed).toFixed(2), 8, 202, '#8a8478');
+  text(c, 'PRIMARY ' + WDEF[LOADOUT.primary.id].n, 332, 168, '#8a8478');
+  text(c, 'SECONDARY ' + WDEF[LOADOUT.secondary.id].n, 332, 178, '#8a8478');
+  text(c, 'SPEED X' + (ARMOR[LOADOUT.armor].speed).toFixed(2), 332, 188, '#8a8478');
+  text(c, 'CAREER KILLS ' + PROFILE.kills, 332, 202, '#9a927c');
+  text(c, 'BEST SCORE ' + PROFILE.bestScore, 332, 212, '#9a927c');
+  text(c, 'MISSIONS ' + PROFILE.missions + '  WON ' + PROFILE.wins, 332, 222, '#9a927c');
   uiFooter();
 }
 function uiFooter() {
