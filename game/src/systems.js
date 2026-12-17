@@ -37,7 +37,7 @@ function unlockText(kind, key) {
 // ------------------------------------------------------------ key naming ----
 const KEY_LABELS = { Space: 'SPACE', ShiftLeft: 'SHIFT', ShiftRight: 'R SHIFT', ControlLeft: 'CTRL', Escape: 'ESC', Tab: 'TAB', Enter: 'ENTER',
   ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Mouse: 'MOUSE', Backspace: 'BKSP' };
-const TOUCH_LABELS = { fire: 'FIRE', reload: 'RLD', crouch: 'CRCH', prone: 'PRONE', nade: 'NADE', swap: 'SWAP', jump: 'JUMP', steady: 'HOLD' };
+const TOUCH_LABELS = { fire: 'FIRE', reload: 'RLD', crouch: 'CRCH', prone: 'PRONE', nade: 'NADE', swap: 'SWAP', jump: 'JUMP', steady: 'STDY', peek: 'PEEK' };
 function codeLabel(c) { return KEY_LABELS[c] || c.replace(/^Key/, '').replace(/^Digit/, '').toUpperCase(); }
 function keyName(a) { return TOUCH ? (TOUCH_LABELS[a] || a.toUpperCase()) : codeLabel((BIND[a] || ['?'])[0]); }
 
