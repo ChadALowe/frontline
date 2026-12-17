@@ -323,93 +323,91 @@ local function Ap(id, slot, w, h, ax, ay, pieces, extra, len)  -- padded version
 end
 
 -- muzzle devices (anchor = left centre of the device, which sits on the barrel tip)
-Ap("sup", "muzzle", 14, 4, 0, 2, {
-  { 0, 14, 0, 4, M, pix = function(lx, ly) if floor(lx) % 4 == 3 then return RAMP.metal[1] end end },
-  { 0, 1.4, 0.6, 3.4, RAMP.brass },
-  { 13, 14, 0.4, 3.6, M, flat = 2 },
-}, nil, 14)
-Ap("comp", "muzzle", 5, 4, 0, 2, {
-  { 0, 5, 0, 4, M, pix = function(lx, ly) if (floor(lx) == 2) and (ly < 1.2 or ly > 2.8) then return RAMP.metal[1] end end },
-}, nil, 5)
-Ap("fh", "muzzle", 4, 3, 0, 1.5, {
-  { 0, 4, 0, 3, M, pix = function(lx, ly) if lx > 1.6 and ly > 1.0 and ly < 2.0 then return RAMP.metal[1] end end },
+-- sizes are in game pixels: a rifle is ~22px long and ~4px deep, so devices stay small
+Ap("sup", "muzzle", 8, 3, 0, 1.5, {
+  { 0, 8, 0, 3, M, pix = function(lx, ly) if floor(lx) == 3 or floor(lx) == 6 then return RAMP.metal[1] end end },
+  { 7.2, 8, 0.5, 2.5, M, flat = 2 },
+}, nil, 8)
+Ap("comp", "muzzle", 3, 3, 0, 1.5, {
+  { 0, 3, 0, 3, M, pix = function(lx, ly) if (floor(lx) == 1) and (ly < 1.0 or ly > 2.0) then return RAMP.metal[1] end end },
+}, nil, 3)
+Ap("fh", "muzzle", 3, 2, 0, 1, {
+  { 0, 3, 0, 2, M, pix = function(lx, ly) if lx > 1.4 and ly > 0.6 and ly < 1.4 then return RAMP.metal[1] end end },
+}, nil, 3)
+Ap("brake", "muzzle", 4, 3, 0, 1.5, {
+  { 0, 4, 0, 3, M, shift = 0, pix = function(lx, ly)
+      if (floor(lx) == 1 or floor(lx) == 3) and (ly < 1.0 or ly > 2.0) then return RAMP.metal[1] end end },
 }, nil, 4)
-Ap("brake", "muzzle", 6, 5, 0, 2.5, {
-  { 0, 6, 0, 5, M, shift = 0, pix = function(lx, ly)
-      if (floor(lx) == 2 or floor(lx) == 4) and (ly < 1.5 or ly > 3.5) then return RAMP.metal[1] end end },
-}, nil, 6)
 
 -- optics (anchor = bottom centre, which sits on the rail)
-Ap("reddot", "optic", 7, 6, 3.5, 6, {
-  { 0, 7, 5, 6, M },
-  { 0.6, 6.4, 1.4, 5, M },
-  { 5.6, 7, 0.6, 5, P },
-  { 6.0, 7, 2.0, 4.4, RAMP.rdot, flat = 4 },
+Ap("reddot", "optic", 5, 4, 2.5, 4, {
+  { 0, 5, 3, 4, M },
+  { 0.5, 4.5, 0.6, 3, M },
+  { 4.0, 5, 0.6, 3, P },
+  { 4.2, 5, 1.2, 2.6, RAMP.rdot, flat = 4 },
 })
-Ap("holo", "optic", 9, 8, 4.5, 8, {
-  { 0, 9, 7, 8, M },
-  { 0.6, 8.4, 1, 7, P },
-  { 1.2, 2.6, 2, 6.4, M, flat = 2 },
-  { 6.4, 8.0, 1.6, 6.4, RAMP.glass, flat = 3 },
-  { 6.4, 8.0, 3.4, 4.6, RAMP.rdot, flat = 4 },
+Ap("holo", "optic", 6, 5, 3, 5, {
+  { 0, 6, 4, 5, M },
+  { 0.5, 5.5, 0.6, 4, P },
+  { 1.0, 2.2, 1.4, 3.8, M, flat = 2 },
+  { 4.4, 5.6, 1.2, 3.8, RAMP.glass, flat = 3 },
+  { 4.4, 5.6, 2.0, 3.0, RAMP.rdot, flat = 4 },
 })
-Ap("acog", "optic", 13, 8, 6.5, 8, {
-  { 0, 13, 7, 8, M },
-  { 3, 5, 6, 7, M, shift = 1 }, { 9, 11, 6, 7, M, shift = 1 },
-  { 0.6, 12, 2.6, 7, M },
-  { 9.6, 13, 1.8, 7.6, M, shift = 1 },
-  { 0.2, 2, 3.4, 6.6, P },
-  { 12.2, 13, 3.0, 6.4, RAMP.glass, flat = 4 },
-  { 3.0, 9.0, 1.4, 2.6, RAMP.orange, flat = 4 },
+Ap("acog", "optic", 9, 5, 4.5, 5, {
+  { 0, 9, 4, 5, M },
+  { 2, 3.4, 3.4, 4, M, shift = 1 }, { 6, 7.4, 3.4, 4, M, shift = 1 },
+  { 0.4, 8, 1.4, 4, M },
+  { 7.0, 9, 0.8, 4.4, M, shift = 1 },
+  { 0.2, 1.4, 1.8, 3.8, P },
+  { 8.4, 9, 1.4, 3.8, RAMP.glass, flat = 4 },
+  { 2.4, 6.0, 0.8, 1.6, RAMP.orange, flat = 4 },
 })
-Ap("scope4", "optic", 17, 8, 8.5, 8, {
-  { 0, 17, 7, 8, M },
-  { 3, 5, 6, 7, M, shift = 1 }, { 12, 14, 6, 7, M, shift = 1 },
-  { 1.0, 16, 3.0, 7, M },
-  { 0.0, 2.6, 2.0, 7.6, P },
-  { 13.4, 17, 1.6, 7.8, M, shift = 1 },
-  { 16.2, 17, 2.8, 6.6, RAMP.glass, flat = 4 },
-  { 7, 9.4, 1.0, 3.0, M, shift = 1 },
+Ap("scope4", "optic", 11, 5, 5.5, 5, {
+  { 0, 11, 4, 5, M },
+  { 2, 3.4, 3.4, 4, M, shift = 1 }, { 7.6, 9, 3.4, 4, M, shift = 1 },
+  { 0.8, 10, 1.4, 4, M },
+  { 0.0, 1.6, 1.0, 4.4, P },
+  { 8.6, 11, 0.8, 4.6, M, shift = 1 },
+  { 10.4, 11, 1.4, 3.8, RAMP.glass, flat = 4 },
 })
-Ap("scope8", "optic", 23, 9, 11.5, 9, {
-  { 0, 23, 8, 9, M },
-  { 5, 7, 7, 8, M, shift = 1 }, { 15, 17, 7, 8, M, shift = 1 },
-  { 1.5, 21, 3.4, 8, M },
-  { 0.0, 3.4, 2.0, 8.4, P },
-  { 18.2, 23, 1.2, 8.8, M, shift = 1 },
-  { 22.0, 23, 2.6, 7.4, RAMP.glass, flat = 4 },
-  { 9, 12.4, 0.4, 3.4, M, shift = 1 }, { 12.4, 13.4, 1.2, 3.4, M, flat = 2 },
+Ap("scope8", "optic", 15, 6, 7.5, 6, {
+  { 0, 15, 5, 6, M },
+  { 3, 4.4, 4.4, 5, M, shift = 1 }, { 10, 11.4, 4.4, 5, M, shift = 1 },
+  { 1.0, 14, 1.8, 5, M },
+  { 0.0, 2.0, 0.8, 5.4, P },
+  { 12, 15, 0.4, 5.6, M, shift = 1 },
+  { 14.4, 15, 1.2, 4.8, RAMP.glass, flat = 4 },
+  { 6, 8, 0.4, 1.8, M, shift = 1 },
 })
 
 -- underbarrel (anchor = top centre / hinge)
-Ap("vgrip", "under", 4, 9, 2, 0, {
-  { 0, 4, 0, 1.6, M },
-  { 0.4, 3.6, 1.6, 9, P, pix = function(lx, ly) if floor(ly) % 2 == 0 and ly > 2.5 and ly < 8.5 then return RAMP.poly[2] end end },
+Ap("vgrip", "under", 3, 5, 1.5, 0, {
+  { 0, 3, 0, 1, M },
+  { 0.2, 2.8, 1, 5, P, pix = function(lx, ly) if floor(ly) % 2 == 0 and ly > 1.5 and ly < 4.5 then return RAMP.poly[2] end end },
 })
-Ap("agrip", "under", 8, 8, 2.5, 0, {
-  { 0, 5, 0, 1.6, M },
-  { 0.6, 4.4, 1.6, 8, P, skew = 0.55, pix = function(lx, ly) if floor(ly) % 2 == 0 and ly > 2.5 then return RAMP.poly[2] end end },
+Ap("agrip", "under", 5, 5, 1.5, 0, {
+  { 0, 3, 0, 1, M },
+  { 0.2, 3, 1, 5, P, skew = 0.5, pix = function(lx, ly) if floor(ly) % 2 == 0 and ly > 1.5 then return RAMP.poly[2] end end },
 })
-Ap("bipod", "under", 13, 6, 1, 0, {
-  { 0, 2.6, 0, 2.2, M },
-  { 1, 12.6, 1.2, 2.4, M },
-  { 2, 11.6, 2.4, 3.6, M, shift = 1 },
-  { 11, 12.8, 0.8, 4.6, M, shift = 1 },
-  { 0.4, 2.2, 2.2, 4.4, M, shift = 1 },
+Ap("bipod", "under", 8, 4, 1, 0, {
+  { 0, 1.8, 0, 1.4, M },
+  { 0.6, 7.6, 0.8, 1.8, M },
+  { 1.2, 6.6, 1.6, 2.4, M, shift = 1 },
+  { 6.4, 7.8, 0.6, 3.0, M, shift = 1 },
+  { 0.2, 1.4, 1.4, 3.0, M, shift = 1 },
 })
 
 -- rail accessories (anchor = centre)
-Ap("laser", "side", 7, 4, 3, 2, {
-  { 0, 6, 0.4, 3.4, M },
-  { 5.4, 6.8, 0.8, 3.0, RAMP.red, flat = 5 },
-  { 1.0, 4.4, 3.4, 4.0, M, shift = 1 },
-  { 1.4, 2.4, 0.4, 1.4, RAMP.red, flat = 4 },
+Ap("laser", "side", 5, 3, 2, 1.5, {
+  { 0, 4, 0.2, 2.2, M },
+  { 3.6, 5, 0.4, 1.8, RAMP.red, flat = 5 },
+  { 0.4, 2.6, 2.2, 3, M, shift = 1 },
 })
-Ap("light", "side", 9, 4, 4, 2, {
-  { 0, 7.4, 0.4, 3.4, M },
-  { 6.4, 8.6, 0, 3.8, M, shift = 1 },
-  { 8.2, 9, 0.6, 3.2, RAMP.lamp, flat = 5 },
-  { 1.0, 4.4, 3.4, 4.0, M, shift = 1 },
+Ap("light", "side", 6, 3, 2.5, 1.5, {
+  { 0, 5, 0.2, 2.2, M },
+  { 4.2, 5.6, 0, 2.4, M, shift = 1 },
+  { 5.4, 6, 0.4, 2.0, RAMP.lamp, flat = 5 },
+  { 0.4, 2.6, 2.2, 3, M, shift = 1 },
 })
 
 -- ------------------------------------------------------------- magazines --
