@@ -90,9 +90,19 @@ const GRENADE = {
   gravity: 700,
   fuse: 1.5,
   handX: 8, handY: 0.8,   // spawn offset: forward px, fraction of stance height
-  cooldown: 0.32,         // lockout after a throw
+  releaseDelay: 0.2,      // wind-up between releasing the key and the grenade leaving the hand
+  cooldown: 0.32,         // lockout after the grenade leaves the hand
   floorDamp: { vy: -0.3, vx: 0.5, minBounceVy: 80, rest: 0.9 },
   wallBounce: { vx: -0.4, lock: 0.15 },
+  blast: {
+    player: { radius: 66, damage: 12 },    // grenades the player throws
+    boss:   { radius: 56, damage: 42 },    // grenades the boss throws
+    selfScale: 0.5,         // share of damage your own grenade does to you
+    bossHitScale: 1.6,      // extra damage vs the boss
+    bossEdgeKeep: 0.4,      // boss damage kept at the very edge of the blast
+    coverScale: 0.35,       // damage that gets through a crate or barricade
+    originLift: 4,          // blast origin sits this far above the surface
+  },
   preview: { dots: 3, maxTime: 1.6, step: 1 / 60 },   // arc dots every N sim steps
 };
 const GRENADES = [{ n: 'FRAG x3', c: 3 }, { n: 'FRAG x5', c: 5, ms: 0.97 }, { n: 'NONE (+MAG)', c: 0 }];

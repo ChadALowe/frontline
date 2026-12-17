@@ -163,9 +163,19 @@ const GRENADE = {
   gravity: 700,
   fuse: 1.5,
   handX: 8, handY: 0.8,   // spawn offset: forward px, fraction of stance height
-  cooldown: 0.32,         // lockout after a throw
+  releaseDelay: 0.2,      // wind-up between releasing the key and the grenade leaving the hand
+  cooldown: 0.32,         // lockout after the grenade leaves the hand
   floorDamp: { vy: -0.3, vx: 0.5, minBounceVy: 80, rest: 0.9 },
   wallBounce: { vx: -0.4, lock: 0.15 },
+  blast: {
+    player: { radius: 66, damage: 12 },    // grenades the player throws
+    boss:   { radius: 56, damage: 42 },    // grenades the boss throws
+    selfScale: 0.5,         // share of damage your own grenade does to you
+    bossHitScale: 1.6,      // extra damage vs the boss
+    bossEdgeKeep: 0.4,      // boss damage kept at the very edge of the blast
+    coverScale: 0.35,       // damage that gets through a crate or barricade
+    originLift: 4,          // blast origin sits this far above the surface
+  },
   preview: { dots: 3, maxTime: 1.6, step: 1 / 60 },   // arc dots every N sim steps
 };
 const GRENADES = [{ n: 'FRAG x3', c: 3 }, { n: 'FRAG x5', c: 5, ms: 0.97 }, { n: 'NONE (+MAG)', c: 0 }];
@@ -587,14 +597,18 @@ function makeNade(c) {                                    // grenade launched at
     vx: p.face * (sp * Math.cos(GRENADE.angle) + Math.abs(p.vx) * GRENADE.carry * k), vy: -sp * Math.sin(GRENADE.angle),
     fuse: GRENADE.fuse, rot: 0, owner: 'p' };
 }
-function throwNade(c) {
+function throwNade(c) {                                  // release key: start the wind-up, the grenade leaves the hand after releaseDelay
   const p = player;
   if (!canThrowNade()) return;
-  p.nades--; p.throwT = GRENADE.cooldown; p.reload = null; SFX.click();
-  grenades.push(makeNade(c));
+  p.nades--; p.throwT = GRENADE.releaseDelay + GRENADE.cooldown; p.reload = null; SFX.click();
+  p.nadeWind = { c, t: GRENADE.releaseDelay };
 }
 function updateNadeCharge(dt) {                           // hold to charge, release to throw
   const p = player, down = held('KeyG');
+  if (p.nadeWind) {
+    if (p.dead) p.nadeWind = null;
+    else if ((p.nadeWind.t -= dt) <= 0) { grenades.push(makeNade(p.nadeWind.c)); p.nadeWind = null; }
+  }
   if (p.nadeAim === null) {
     if (hit('KeyG') && canThrowNade()) { p.nadeAim = 0; SFX.click(); }
   } else if (p.dead || state !== 'play') p.nadeAim = null;
@@ -605,7 +619,7 @@ function newPlayer() {
   const arm = ARMOR[LOADOUT.armor];
   const p = { x: 80, y: GY, vx: 0, vy: 0, face: 1, ground: true, stance: 'stand', trans: null, tq: [], reload: null,
     hp: arm.hp, hpMax: arm.hp, armorSpd: arm.speed, mag: 0, reserve: 0, fireCd: 0, lastShot: -9, phase: 0, land: 0, coyote: 0, jbuf: 0, jheld: false,
-    dead: false, deathT: 0, noDmg: 9, sprintBlock: 0, lastFrame: -1, aimLock: 0, fireBuf: 0, swapT: 0, throwT: 0, nadeAim: null,
+    dead: false, deathT: 0, noDmg: 9, sprintBlock: 0, lastFrame: -1, aimLock: 0, fireBuf: 0, swapT: 0, throwT: 0, nadeAim: null, nadeWind: null,
     nades: GRENADES[LOADOUT.gren].c, cur: 0, guns: [mkSlot(LOADOUT.primary), mkSlot(LOADOUT.secondary)] };
   loadSlot(p, 0);
   return p;
@@ -702,28 +716,50 @@ function flashAt(x, y, dir, big, sc = 1) {
   parts.push({ kind: 'muzzle', x, y, dir, f: (Math.random() * 4) | 0, life: big ? 0.05 : 0.04, sc: small ? 0.5 : 1 });
   lights.push({ x: x + dir * 6, y, r: (big || sc > 1.2 ? 46 : 34) * (small ? 0.65 : 1), life: 0.06, max: 0.06, col: '#ffb060' });
 }
+function segHitsBox(x0, y0, x1, y1, b) {                  // does the segment pass through a solid box?
+  let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
+  for (const [p, q, lo, hi] of [[dx, x0, b.x, b.x + b.w], [dy, y0, b.y, b.y + b.h]]) {
+    if (Math.abs(p) < 1e-9) { if (q < lo || q > hi) return false; continue; }
+    let ta = (lo - q) / p, tb = (hi - q) / p; if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return false;
+  }
+  return true;
+}
+function blastFactor(x, y, box, R) {                      // 0..1: distance falloff from the nearest point of the hitbox, reduced by cover
+  const nx = clamp(x, box.x0, box.x1), ny = clamp(y, box.y0, box.y1), d = Math.hypot(nx - x, ny - y);
+  if (d >= R) return 0;
+  let f = 1 - d / R;
+  const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+  if (boxes.some(b => segHitsBox(x, y, cx, cy, b))) f *= GRENADE.blast.coverScale;
+  return f;
+}
 function explode(x, y, dmgR = 52, dmg = 45, src = 'boss') {
   addFx('explosion', x - 32, y - 50, 64, 10, 60);
   lights.push({ x, y: y - 14, r: 110, life: 0.35, max: 0.35, col: '#ff9040' });
   for (let i = 0; i < 14; i++) parts.push({ kind: 'px', x, y: y - 4, vx: rand(-160, 160), vy: rand(-260, -60), g: 500, life: rand(0.5, 1.2), col: Math.random() < 0.5 ? '#3a2d1f' : '#1a1410', stick: true });
   for (let i = 0; i < 4; i++) dust(x + rand(-20, 20), y, true);
   shake = Math.max(shake, 5); SFX.boom();
-  if (src !== 'player' && !player.dead) {
-    const d = Math.abs(player.x - x);
-    if (d < dmgR) damagePlayer(dmg * (1 - d / dmgR), sign(player.x - x));
+  if (dmgR <= 0) return;
+  const BL = GRENADE.blast, oy = y - BL.originLift;
+  if (!player.dead) {
+    const f = blastFactor(x, oy, playerBox(), dmgR);
+    if (f > 0) damagePlayer(dmg * f * (src === 'player' ? BL.selfScale : 1), sign(player.x - x));
   }
-  if (src === 'player' && dmgR > 0) {
+  if (src === 'player') {
     for (const e of enemies) {
       if (e.dead) continue;
-      const d = Math.abs(e.x - x);
-      if (d < dmgR && Math.abs(e.y - y) < 50) {
-        e.hp -= dmg * (1 - d / dmgR); e.alert = true; e.flash = 0.08; e.hurtT = 0.4; stats.hits++;
+      const f = blastFactor(x, oy, enemyBox(e), dmgR);
+      if (f > 0) {
+        e.hp -= dmg * f; e.alert = true; e.flash = 0.08; e.hurtT = 0.4; stats.hits++;
         if (e.hp <= 0) killEnemy(e, sign(e.x - x)); else blood(e.x, e.y - 24, sign(e.x - x));
       }
     }
-    if (boss.active && !boss.dead && Math.abs(boss.x - x) < dmgR + 14) {
-      boss.hp -= dmg * 1.6 * (1 - Math.abs(boss.x - x) / (dmgR + 14) * 0.6); boss.flash = 0.08; stats.hits++;
-      if (boss.hp <= 0) { boss.dead = true; boss.deathT = 0; boss.booms = 0; stats.kills++; }
+    if (boss.active && !boss.dead) {
+      const f = blastFactor(x, oy, bossBox(), dmgR);
+      if (f > 0) {
+        boss.hp -= dmg * BL.bossHitScale * (BL.bossEdgeKeep + (1 - BL.bossEdgeKeep) * f); boss.flash = 0.08; stats.hits++;
+        if (boss.hp <= 0) { boss.dead = true; boss.deathT = 0; boss.booms = 0; stats.kills++; }
+      }
     }
   }
 }
@@ -1163,7 +1199,7 @@ function stepGrenade(g, dt) {                             // shared by real gren
 function updateGrenades(dt) {
   for (const g of grenades) {
     if (stepGrenade(g, dt) === 'bounce') SFX.clink();
-    if (g.fuse <= 0) { g.dead = true; if (g.owner === 'p') explode(g.x, g.y + 2, 66, 12, 'player'); else explode(g.x, GY, 56, 42); }
+    if (g.fuse <= 0) { g.dead = true; if (g.owner === 'p') explode(g.x, g.y + 2, GRENADE.blast.player.radius, GRENADE.blast.player.damage, 'player'); else explode(g.x, GY, GRENADE.blast.boss.radius, GRENADE.blast.boss.damage); }
   }
   grenades = grenades.filter(g => !g.dead);
 }
