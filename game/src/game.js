@@ -16,10 +16,14 @@ const ctx = world.getContext('2d');
 const hud = document.createElement('canvas'); hud.width = VW; hud.height = VH;
 const hctx = hud.getContext('2d');
 let S = 1, DPR = 1;
+let TOUCH = matchMedia('(pointer: coarse)').matches;
+const isPortrait = () => TOUCH && innerHeight > innerWidth;
 function resize() {
   DPR = window.devicePixelRatio || 1;
+  document.body.classList.toggle('touch', TOUCH);
+  document.body.classList.toggle('portrait', isPortrait());
   let s = Math.min(innerWidth / VW, innerHeight / VH);
-  if (s >= 2) s = Math.floor(s);
+  if (s >= 2 && !TOUCH) s = Math.floor(s);       // phones: fill the screen; desktops: crisp integer scale
   S = s;
   screen.style.width = Math.round(VW * s) + 'px';
   screen.style.height = Math.round(VH * s) + 'px';
@@ -27,7 +31,9 @@ function resize() {
   screen.height = Math.round(VH * s * DPR);
   sctx.imageSmoothingEnabled = false;
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 120));
+document.addEventListener('fullscreenchange', resize); document.addEventListener('webkitfullscreenchange', resize);
+resize();
 for (const c of [ctx, hctx]) c.imageSmoothingEnabled = false;
 
 // ------------------------------------------------------------------- assets --
@@ -52,11 +58,73 @@ const K = {}, P = {};
 const BLOCK = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ControlLeft'];
 addEventListener('keydown', e => { if (!K[e.code]) P[e.code] = true; K[e.code] = true; if (BLOCK.includes(e.code)) e.preventDefault(); audioInit(); });
 addEventListener('keyup', e => { K[e.code] = false; });
-screen.addEventListener('mousedown', e => { K.Mouse = true; P.Mouse = true; audioInit(); e.preventDefault(); });
+screen.addEventListener('mousedown', e => { if (TOUCH) return; K.Mouse = true; P.Mouse = true; audioInit(); e.preventDefault(); });
 addEventListener('mouseup', () => { K.Mouse = false; });
 addEventListener('blur', () => { for (const k in K) K[k] = false; });
 const held = (...c) => c.some(k => K[k]);
 const hit = (...c) => c.some(k => P[k]);
+
+// ------------------------------------------------- fullscreen + landscape --
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function lockLandscape() {
+  try { const o = window.screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch (e) {}
+}
+function enterFullscreen() {
+  const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!rq || isFull()) { lockLandscape(); return; }
+  try { const pr = rq.call(el, { navigationUI: 'hide' }); if (pr && pr.then) pr.then(lockLandscape, () => {}); else lockLandscape(); } catch (e) {}
+}
+function toggleFullscreen() {
+  if (isFull()) { const ex = document.exitFullscreen || document.webkitExitFullscreen; if (ex) ex.call(document); }
+  else enterFullscreen();
+}
+addEventListener('keydown', e => { if (e.code === 'KeyF') toggleFullscreen(); });
+
+// ------------------------------------------------------------ touch input --
+function enableTouch() { if (!TOUCH) { TOUCH = true; resize(); } }
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') enableTouch();
+  audioInit();
+  if (e.target.id === 'fs') return;
+  // a tap starts / restarts the mission and, on phones, goes fullscreen + landscape
+  if (TOUCH && state !== 'play') { P.Enter = true; enterFullscreen(); }
+}, true);
+document.getElementById('fs').addEventListener('pointerdown', e => { e.preventDefault(); toggleFullscreen(); });
+for (const ev of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+addEventListener('contextmenu', e => e.preventDefault());
+for (const b of document.querySelectorAll('#touch .btn')) {
+  const code = b.dataset.key;
+  const up = () => { K[code] = false; b.classList.remove('on'); };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
+    K[code] = true; P[code] = true; b.classList.add('on');
+    if (navigator.vibrate) navigator.vibrate(code === 'KeyJ' ? 6 : 10);
+  });
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+}
+// floating thumb-stick: drag left/right to move, push far to sprint
+{
+  const zone = document.getElementById('stickZone'), base = document.getElementById('stickBase'), knob = document.getElementById('stickKnob');
+  let id = null, x0 = 0, y0 = 0;
+  const R = 52;
+  const release = () => { id = null; K.KeyA = K.KeyD = K.ShiftLeft = false; base.classList.remove('on'); knob.style.transform = ''; knob.classList.remove('sprint'); };
+  zone.addEventListener('pointerdown', e => {
+    if (id !== null || (TOUCH && state !== 'play')) return;
+    e.preventDefault(); try { zone.setPointerCapture(e.pointerId); } catch (_) {}
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY;
+    base.style.left = x0 + 'px'; base.style.top = y0 + 'px'; base.classList.add('on');
+  });
+  zone.addEventListener('pointermove', e => {
+    if (e.pointerId !== id) return;
+    let dx = e.clientX - x0, dy = e.clientY - y0;
+    const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    K.KeyD = dx > 12; K.KeyA = dx < -12;
+    K.ShiftLeft = Math.abs(dx) > R * 0.85;
+    knob.classList.toggle('sprint', K.ShiftLeft);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(ev, e => { if (e.pointerId === id) release(); });
+}
 
 // -------------------------------------------------------------------- audio --
 let AC = null, MASTER = null, NOISE = null, muted = false;
@@ -887,7 +955,7 @@ function drawHUD() {
   }
   if (state === 'title') return drawTitle();
   // health
-  const hx = 10, hy = VH - 18;
+  const hx = TOUCH ? VW / 2 - 118 : 10, hy = VH - 18;
   text(hctx, 'HP', hx, hy, '#c8c0a8');
   hctx.fillStyle = '#0b0a07'; hctx.fillRect(hx + 11, hy - 1, 62, 7);
   const segs = 20, lit = Math.ceil(p.hp / 100 * segs);
@@ -896,7 +964,7 @@ function drawHUD() {
     hctx.fillRect(hx + 12 + i * 3, hy, 2, 5);
   }
   // ammo
-  const ax = VW - 12;
+  const ax = TOUCH ? VW / 2 + 118 : VW - 12;
   const magS = String(p.mag).padStart(2, '0');
   text(hctx, magS, ax - 62, VH - 22, p.mag <= 5 ? '#e05a3a' : '#e8e0c8', 2);
   text(hctx, '/' + p.reserve, ax - 36, VH - 16, '#9a927c');
@@ -905,12 +973,13 @@ function drawHUD() {
     hctx.fillRect(ax - 61 + i * 2, VH - 9, 1, 3);
   }
   const stance = p.dead ? '' : playerStanceNow() === 'air' ? 'AIRBORNE' : (p.trans ? p.trans.to : p.stance) === 'stand' ? 'STANDING' : (p.trans ? p.trans.to : p.stance) === 'crouch' ? 'CROUCHED' : 'PRONE';
-  text(hctx, stance, ax - 62 - textW(stance) - 8, VH - 16, '#7e786a');
+  if (!TOUCH) text(hctx, stance, ax - 62 - textW(stance) - 8, VH - 16, '#7e786a');
+  else text(hctx, stance, VW / 2 - textW(stance) / 2, VH - 30, '#7e786a');
   if (p.reload) text(hctx, 'RELOADING', VW / 2 - textW('RELOADING') / 2, VH - 40, '#e8e0c8');
   else if (p.mag === 0 && p.reserve === 0) text(hctx, 'NO AMMO', VW / 2 - textW('NO AMMO') / 2, VH - 40, '#e05a3a');
-  else if (p.mag <= 6 && Math.floor(time * 3) % 2) text(hctx, 'R  RELOAD', VW / 2 - textW('R  RELOAD') / 2, VH - 40, '#e0b05a');
+  else if (p.mag <= 6 && Math.floor(time * 3) % 2) { const t = TOUCH ? 'TAP RLD' : 'R  RELOAD'; text(hctx, t, VW / 2 - textW(t) / 2, VH - 40, '#e0b05a'); }
   // kills / objective
-  text(hctx, 'KILLS ' + stats.kills, 10, 8, '#c8c0a8');
+  text(hctx, 'KILLS ' + stats.kills, TOUCH ? 30 : 10, 8, '#c8c0a8');
   const prog = clamp(p.x / ARENA_L, 0, 1);
   hctx.fillStyle = '#0b0a07'; hctx.fillRect(VW - 112, 8, 102, 5);
   hctx.fillStyle = '#2a2620'; hctx.fillRect(VW - 111, 9, 100, 3);
@@ -930,7 +999,8 @@ function drawHUD() {
     hctx.globalAlpha = a; text(hctx, s, VW / 2 - textW(s, 2) / 2, 60, '#e8c080', 2); hctx.globalAlpha = 1;
   }
   if (time - stats.start < 7 && state === 'play') {
-    const lines = ['A D MOVE   SHIFT SPRINT   SPACE JUMP', 'S CROUCH   C PRONE   J FIRE   R RELOAD'];
+    const lines = TOUCH ? ['LEFT THUMB - DRAG TO MOVE, PUSH FAR TO SPRINT', 'RIGHT THUMB - FIRE  JUMP  CROUCH  PRONE  RELOAD']
+      : ['A D MOVE   SHIFT SPRINT   SPACE JUMP', 'S CROUCH   C PRONE   J FIRE   R RELOAD'];
     lines.forEach((l, i) => text(hctx, l, VW / 2 - textW(l) / 2, 46 + i * 9, '#d8d0b8'));
   }
   if (state === 'dead' || state === 'win') drawEnd();
@@ -939,15 +1009,18 @@ function drawTitle() {
   hctx.fillStyle = 'rgba(6,6,8,.45)'; hctx.fillRect(0, 0, VW, VH);
   text(hctx, 'FRONTLINE', VW / 2 - textW('FRONTLINE', 5) / 2, 52, '#e8d8b0', 5, '#1a120c');
   text(hctx, 'OPERATION DUSKFALL', VW / 2 - textW('OPERATION DUSKFALL', 2) / 2, 92, '#c07a50', 2);
-  const lines = [
+  const lines = TOUCH ? [
+    ['LEFT THUMB', 'DRAG TO MOVE'], ['PUSH FAR', 'SPRINT'], ['FIRE', 'HOLD TO SHOOT'], ['JUMP', 'JUMP / STAND UP'],
+    ['CRCH', 'CROUCH / STAND'], ['PRONE', 'GO PRONE'], ['RLD', 'RELOAD'],
+  ] : [
     ['A / D', 'MOVE'], ['SHIFT', 'SPRINT'], ['SPACE', 'JUMP'], ['S', 'CROUCH / STAND'],
-    ['C', 'GO PRONE'], ['J OR CLICK', 'FIRE'], ['R', 'RELOAD'], ['M', 'MUTE'],
+    ['C', 'GO PRONE'], ['J OR CLICK', 'FIRE'], ['R', 'RELOAD'], ['F / M', 'FULLSCREEN / MUTE'],
   ];
   lines.forEach(([k, v], i) => {
     const y = 122 + i * 10;
     text(hctx, k, VW / 2 - 8 - textW(k), y, '#e0b05a'); text(hctx, v, VW / 2 + 8, y, '#c8c0a8');
   });
-  if (Math.floor(time * 2) % 2) text(hctx, 'PRESS ENTER TO DEPLOY', VW / 2 - textW('PRESS ENTER TO DEPLOY', 2) / 2, 216, '#ffffff', 2);
+  if (Math.floor(time * 2) % 2) { const t = TOUCH ? 'TAP TO DEPLOY' : 'PRESS ENTER TO DEPLOY'; text(hctx, t, VW / 2 - textW(t, 2) / 2, 216, '#ffffff', 2); }
 }
 function drawEnd() {
   const a = Math.min(0.6, endT * 0.6);
@@ -960,14 +1033,18 @@ function drawEnd() {
   const secs = Math.floor(stats.time || 0);
   const rows = [['KILLS', stats.kills], ['ACCURACY', acc + '%'], ['TIME', Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0')]];
   rows.forEach(([k, v], i) => { text(hctx, k, VW / 2 - 70, 130 + i * 11, '#9a927c'); text(hctx, String(v), VW / 2 + 70 - textW(String(v)), 130 + i * 11, '#e8e0c8'); });
-  if (Math.floor(time * 2) % 2) text(hctx, 'PRESS ENTER', VW / 2 - textW('PRESS ENTER', 2) / 2, 186, '#ffffff', 2);
+  if (Math.floor(time * 2) % 2) { const t = TOUCH ? 'TAP TO CONTINUE' : 'PRESS ENTER'; text(hctx, t, VW / 2 - textW(t, 2) / 2, 186, '#ffffff', 2); }
 }
 
 // ================================================================ LOOP =====
 let last = 0;
 function frame(ts) {
   const dt = Math.min(1 / 30, (ts - last) / 1000 || 0); last = ts;
-  if (!window.__manual) { step(dt); present(); }
+  if (!window.__manual) {
+    if (isPortrait()) { for (const k in K) K[k] = false; }   // paused until the phone is turned sideways
+    else step(dt);
+    present();
+  }
   requestAnimationFrame(frame);
 }
 function step(dt) {

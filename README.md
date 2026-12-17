@@ -17,6 +17,11 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | J or click | Fire |
 | R | Reload |
 | M | Mute |
+| F | Fullscreen |
+
+**Mobile:** tap to deploy. The game goes fullscreen and locks to landscape where the browser allows it, and shows a rotate prompt in portrait.
+Drag the left thumb to move (push far to sprint). The right-hand buttons are FIRE (hold), JUMP, CRCH, PRONE and RLD.
+On iPhone, use *Share > Add to Home Screen* for true fullscreen.
 
 ## How the art is made
 
