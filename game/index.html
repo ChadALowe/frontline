@@ -461,7 +461,7 @@ const BOSS = {
 };
 
 // ------------------------------------------------------ mission / scoring ---
-const MISSION = {
+const MISSION_CLASSIC = {
   name: 'OPERATION DUSKFALL',
   objectives: [
     { id: 'road',   type: 'reach',  x: 900,  text: 'ADVANCE TO THE ROAD',          score: 300 },
@@ -495,7 +495,8 @@ const UNLOCK = {                                  // total career kills needed; 
 };
 
 // -------------------------------------------------------- settings / keys ---
-const SETTINGS_DEFAULT = { volume: 1, shake: 1, reticle: true, hints: true, slowmo: true, difficulty: 'normal', weather: 'auto' };
+let MISSION = MISSION_CLASSIC;                  // swapped for a generated mission in operation and daily modes
+const SETTINGS_DEFAULT = { mode: 'classic', volume: 1, shake: 1, reticle: true, hints: true, slowmo: true, difficulty: 'normal', weather: 'auto' };
 const DEFAULT_BIND = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], jump: ['Space', 'KeyW', 'ArrowUp'],
   crouch: ['KeyS', 'ArrowDown'], prone: ['KeyC', 'ControlLeft', 'KeyZ'], sprint: ['ShiftLeft', 'ShiftRight'],
@@ -523,7 +524,79 @@ const HINTS = [
   ['gate',    'OBJECTIVE ZONE. COMPLETE IT TO OPEN THE ROAD'],
   ['boss',    'THE COMMANDER TELEGRAPHS HIS BIG ATTACKS. WATCH FOR THE WARNING'],
   ['pickup',  'WALK OVER DROPS TO COLLECT THEM'],
+  ['target',  'RED MARKERS ARE TARGETS. SHOOT THEM OR BLOW THEM UP'],
 ];
+
+// ============================================ operation / daily modes ========
+const MODES = {
+  order: ['classic', 'operation', 'daily'],
+  names: { classic: 'CLASSIC', operation: 'OPERATION', daily: 'DAILY' },
+  desc: {
+    classic: 'THE HAND BUILT MISSION, DUSKFALL',
+    operation: 'A RANDOM RUN OF LINKED STAGES. HEALTH AND AMMO CARRY OVER, PICK AN UPGRADE AFTER EACH STAGE, DIE AND THE RUN ENDS',
+    daily: 'ONE GENERATED MISSION WITH A BOSS. EVERYONE GETS THE SAME LAYOUT TODAY. TRY TO BEAT YOUR BEST SCORE',
+  },
+};
+const OPERATION = {
+  stages: 4,                              // length of a run; the last stage ends at the commander
+  dailyStage: 2,                          // difficulty tier of the daily mission (0 is the first stage of a run)
+  hpPerStage: 0.14, dmgPerStage: 0.08, bossPerStage: 0.1,   // enemy scaling per stage
+  healBetween: 0.45, ammoBetween: 0.5,    // share of max health and of ammo cap restored between stages
+  nadesBetween: 1, mutDelay: 2.8, dailyKeep: 14, extractColor: '#7affc0',
+  stageBonus: 600,                        // score per cleared stage, times the stage number
+  perkChoices: 3,
+  gradeScale: 0.85, parScale: 0.85,       // grade thresholds and par time per stage, relative to the single mission
+  segments: [3, 3, 4, 4],                 // objective segments by stage index
+  entry: [620, 900], corridorEnd: 3800, extractX: 3940, boundJitter: 120,
+  segWeights: { clear: 5, defend: 2, destroy: 3 },
+  objText: {
+    reach: ['ADVANCE TO THE ROAD', 'MOVE UP TO THE LINE', 'PUSH INTO THE VILLAGE', 'CROSS THE BRIDGE'],
+    clear: ['CLEAR THE ROADBLOCK', 'SECURE THE RUINS', 'CLEAR THE CHECKPOINT', 'TAKE THE COMPOUND', 'CLEAR THE STREET'],
+    defend: ['HOLD THE RADIO POST', 'DEFEND THE BEACON', 'HOLD THE RELAY'],
+    destroy: ['DESTROY THE SUPPLY CACHES', 'BLOW THE AMMO STORES', 'SABOTAGE THE DEPOT'],
+    extract: 'REACH THE EXTRACTION POINT', arena: 'REACH THE COMMAND POST',
+  },
+  score: { reach: 300, clear: 500, defend: 800, destroy: 650 },
+  defend: { r: 90, secs: 20, perStage: 2.5, every: 5.5, maxAlive: 6 },
+  targets: { count: [3, 4], hp: 45, score: 120, label: 'TARGET DESTROYED', color: '#e05040', bob: 2, barrelBesideChance: 0.5 },
+  density: { base: 4, perStage: 1.1, perPx: 0.0055, intro: [1, 2], weights: { clear: 1, defend: 0.6, destroy: 0.9 }, crouch: 0.35, gap: 56 },
+  enemyWeights: [                         // [type, first stage, weight at first stage, extra weight per stage]
+    ['rifle', 0, 6, 0], ['rusher', 0, 1.2, 0.8], ['armor', 1, 1.2, 0.8], ['sniper', 1, 0.8, 0.25],
+  ],
+  maxSnipers: 1,                          // per segment, plus any mutator bonus
+  waveTypes: [['rifle', 'rifle', 'rusher'], ['rifle', 'rusher', 'flanker'], ['rifle', 'rusher', 'flanker', 'armor']],
+  flankers: { base: 1, perStage: 1, max: 4, rusherFrom: 2, rusherChance: 0.4 },
+  layout: { start: 160, gap: [70, 170], stackChance: 0.14, barrelChance: 0.2, pad: 10, arenaProps: [['sandbags', 4080], ['crate', 4150], ['barrel', 4230]],
+    weights: [['crate', 4], ['sandbags', 3], ['barrel', 1.5], ['barrier', 2], ['hedgehog', 1.2], ['wire', 1.2]] },
+  mutatorFrom: 1,                         // first stage index that gets a mutator
+  mutators: [
+    { id: 'ambush',  n: 'AMBUSH',      d: 'EXTRA FLANKERS BEHIND YOU', flankers: 3 },
+    { id: 'iron',    n: 'IRON LINE',   d: 'MANY MORE ARMORED SOLDIERS', armor: 3 },
+    { id: 'alley',   n: 'SNIPER ALLEY', d: 'EXTRA SNIPERS IN EVERY ZONE', snipers: 2 },
+    { id: 'keg',     n: 'POWDER KEG',  d: 'EXPLOSIVE BARRELS EVERYWHERE', barrels: 2.5 },
+    { id: 'fog',     n: 'FOG BANK',    d: 'THICK FOG, SHORT SIGHT LINES', weather: 'fog' },
+    { id: 'black',   n: 'BLACKOUT',    d: 'NIGHT FIGHTING, USE YOUR LIGHT', weather: 'night' },
+    { id: 'storm',   n: 'DOWNPOUR',    d: 'HEAVY RAIN, SLICK GROUND', weather: 'rain' },
+    { id: 'supply',  n: 'SUPPLY RUN',  d: 'FEWER ENEMIES, MORE DROPS', enemies: 0.8, drops: 1.7 },
+  ],
+  words: {
+    adj: ['IRON', 'CRIMSON', 'SILENT', 'BROKEN', 'HOLLOW', 'PALE', 'BLACK', 'GREY', 'COLD', 'RUSTED', 'SCARLET', 'LONELY'],
+    noun: ['VIPER', 'HAMMER', 'LANTERN', 'WIDOW', 'COMPASS', 'HARVEST', 'TIDE', 'ANVIL', 'FALCON', 'ORCHARD', 'DAGGER', 'MERIDIAN'],
+  },
+  names: { operation: 'OP ', daily: 'DAILY ' },
+};
+const PERKS = {                           // per = effect per stack
+  vitality:  { n: 'VITALITY',    d: '+20% MAX HEALTH',                         per: 0.2,  max: 3 },
+  firepower: { n: 'HARD HITTER', d: '+15% BULLET DAMAGE',                      per: 0.15, max: 3 },
+  quick:     { n: 'QUICK HANDS', d: '-20% RELOAD TIME',                        per: 0.2,  max: 2 },
+  steady:    { n: 'STEADY AIM',  d: '-20% RECOIL BUILD-UP',                    per: 0.2,  max: 2 },
+  sprint:    { n: 'LIGHT FEET',  d: '+8% MOVE SPEED',                          per: 0.08, max: 3 },
+  bandolier: { n: 'BANDOLIER',   d: '+2 GRENADES AND A HIGHER CARRY CAP',      per: 2,    max: 2 },
+  plating:   { n: 'PLATING',     d: 'START EACH STAGE WITH +25 ARMOR',         per: 25,   max: 2 },
+  second:    { n: 'SECOND WIND', d: '+1 RESPAWN FOR THE REST OF THE RUN',      per: 1,    max: 2 },
+  medic:     { n: 'FIELD MEDIC', d: 'HEAL MORE BETWEEN STAGES, REGEN SOONER',  per: 0.15, max: 2 },
+  scav:      { n: 'SCAVENGER',   d: 'AMMO DROPS GIVE +50%',                    per: 0.5,  max: 2 },
+};
 
 'use strict';
 // =============================================================================
@@ -627,7 +700,7 @@ document.addEventListener('pointerdown', e => {
 function menuPointer(vx, vy) {
   menuClickT = performance.now();
   if (state === 'title') { uiOpen('loadout'); SFX.click(); }
-  else if (state === 'loadout' || state === 'gear' || state === 'pause' || state === 'keys') uiPointer(vx, vy);
+  else if (state === 'loadout' || state === 'gear' || state === 'pause' || state === 'keys' || state === 'stage') uiPointer(vx, vy);
   else if ((state === 'dead' || state === 'win') && endT > 1) uiPointer(vx, vy);
 }
 document.getElementById('pausebtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (state === 'play' && !player.dead) openPause(); });
@@ -792,11 +865,12 @@ function addProp(type, x, onTop, opts) {
   if (opts && opts.explosive) p.explosive = true;
   const cfg = PROPS[type];
   p.hpMax = p.explosive ? PROPS.explosiveBarrelHp : (cfg && cfg.hp) || 0; p.hp = p.hpMax;
+  if (opts && opts.target) { p.target = true; p.hpMax = p.hp = OPERATION.targets.hp; }
   props.push(p);
   if (d.solid) boxes.push({ x: x + 1, y: p.y + d.top, w: d.w - 2, h: GY - (p.y + d.top), prop: p });
   return p;
 }
-const LEVEL = {
+const LEVEL_CLASSIC = {
   props: [                                   // [type, x, stacked-on-top, options]
     ['hedgehog', 210], ['wire', 300], ['crate', 430],
     ['barrel', 600, false, { explosive: true }], ['crate', 700],
@@ -817,6 +891,8 @@ const LEVEL = {
     [3610, 'stand', 30], [3700, 'stand', 0, 'rusher'],
   ],
 };
+
+let LEVEL = LEVEL_CLASSIC;                  // swapped for a generated level in operation and daily modes
 
 // =================================================================== STATE ==
 let state = 'title', time = 0, camX = 0, camLook = 0, camLock = 0, shake = 0, hurtFlash = 0;
@@ -851,7 +927,7 @@ function applyLoadout() {                                 // from the in-mission
     if (g.cfg.id !== cfg.id) p.guns[i] = mkSlot(cfg);
     else { g.cfg = clone(cfg); g.mag = Math.min(g.mag, st.mag); }
   });
-  const arm = ARMOR[LOADOUT.armor]; p.hpMax = arm.hp; p.armorSpd = arm.speed; p.hp = Math.min(p.hp, p.hpMax);
+  const arm = ARMOR[LOADOUT.armor]; p.hpMax = Math.round(arm.hp * (1 + perkVal('vitality'))); p.armorSpd = arm.speed; p.hp = Math.min(p.hp, p.hpMax);
   p.nades = Math.max(p.nades, GRENADES[LOADOUT.gren].c);
   p.reload = null; loadSlot(p, p.cur);
 }
@@ -894,12 +970,13 @@ function newPlayer() {
   return p;
 }
 function reset() {
+  selectLevel();
   props = []; boxes = [];
   for (const [t, x, top, o] of LEVEL.props) addProp(t, x, top, o);
   player = newPlayer();
   enemies = LEVEL.enemies.map(([x, k, p, t]) => newEnemy(x, k, p, t));
   bullets = []; parts = []; lights = []; pickups = []; grenades = [];
-  { const bhp = Math.round(BOSS.hp * DIFF().bossHp);
+  { const bhp = Math.round(BOSS.hp * DIFF().bossHp * runMult('boss'));
     boss = { x: ARENA_L + 380, y: GY, face: -1, hp: bhp, max: bhp, active: false, st: 'wait', t: 0, phase: 0, stage: 0, acc: 0, accT: 0, stagCd: 0, dir: 1,
       shotT: -9, spin: 0, flash: 0, dead: false, deathT: 0, vx: 0, fireT: 0, booms: 0, aimOff: 0 }; }
   stats = { kills: 0, shots: 0, hits: 0, start: time };
@@ -1075,7 +1152,7 @@ function startReload() {
   if (p.reload || p.trans || p.mag >= p.gst.mag || p.reserve <= 0 || !p.ground) return;
   const name = p.stance === 'crouch' ? 'reloadcrouch' : p.stance === 'prone' ? 'reloadprone' : 'reload';
   const a = anim(META.player, name);
-  p.reload = { name, t: 0, dur: a.n * a.ms / 1000 * p.gst.rl, ev: {} };
+  p.reload = { name, t: 0, dur: a.n * a.ms / 1000 * p.gst.rl * (1 - perkVal('quick')), ev: {} };
 }
 function damagePlayer(d, dir, self) {
   const p = player; if (p.dead || state !== 'play' || p.invuln > 0) return;
@@ -1145,7 +1222,7 @@ function updatePlayer(dt) {
   const sprint = act('sprint') && p.stance === 'stand' && !firing && p.sprintBlock <= 0 && dir !== 0;
   let target = 0;
   if (!locked && dir) {
-    target = dir * p.armorSpd * p.gst.ms * (p.stance === 'crouch' ? PSPEED.crouch : p.stance === 'prone' ? PSPEED.prone : sprint ? PSPEED.run : PSPEED.walk);
+    target = dir * p.armorSpd * (1 + perkVal('sprint')) * p.gst.ms * (p.stance === 'crouch' ? PSPEED.crouch : p.stance === 'prone' ? PSPEED.prone : sprint ? PSPEED.run : PSPEED.walk);
     if (p.land > 0.12) target *= 0.4;
   }
   if (p.slideT > 0) target = p.slideDir * SLIDE.speed * (0.35 + 0.65 * Math.max(0, p.slideT) / SLIDE.time);
@@ -1230,6 +1307,7 @@ function firePlayer() {
   const sp = currentSpread(), off = aimOffset();
   let kick = st.kick;
   if (st.bipod && p.stance !== 'stand') kick *= 0.4;
+  kick *= 1 - perkVal('steady');
   for (let i = 0; i < st.pel; i++) {
     const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off;
     const life = st.range * (st.pel > 1 ? rand(0.75, 1.1) : 1);
@@ -1759,6 +1837,7 @@ function drawHUD() {
   if (state === 'dead' || state === 'win') drawEnd();
   else if (state === 'pause') drawPause();
   else if (state === 'keys') drawKeys();
+  else if (state === 'stage') drawStage();
 }
 function drawTitle() {
   hctx.fillStyle = 'rgba(6,6,8,.45)'; hctx.fillRect(0, 0, VW, VH);
@@ -1790,6 +1869,7 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 function step(dt) {
+  if (state === 'stage') { stageStep(dt); for (const c in P) delete P[c]; return; }
   if (state === 'pause' || state === 'keys') { pauseStep(); for (const c in P) delete P[c]; return; }
   time += dt;
   if (actHit('mute')) muted = !muted;
@@ -1859,7 +1939,7 @@ window.__sim = (secs, keys = {}, presses = []) => {
     stance: player.stance, kills: stats.kills, cam: Math.round(camX), boss: boss.active ? boss.hp : null,
     gun: player.gun.id, nades: player.nades };
 };
-window.__deploy = () => { state = 'play'; reset(); stats.start = time; };
+window.__deploy = () => { state = 'play'; beginRun(); reset(); stats.start = time; };
 function smoothstep(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
 // =============================================================== BOOT ======
@@ -1889,7 +1969,7 @@ function uiOpen(mode) {
   state = mode;
 }
 function uiCfg() { return UI.tab === 0 ? LOADOUT.primary : LOADOUT.secondary; }
-function uiRowCount() { return UI.tab === 2 ? 4 : 6; }
+function uiRowCount() { return UI.tab === 2 ? 5 : 6; }
 function uiOptions(cfg, slot) {
   const al = allowedAtt(cfg.id, slot);
   return slot === 'mag' ? al.slice() : [null, ...al];
@@ -1900,7 +1980,8 @@ function uiCycle(dir) {
     if (UI.row === 0) { const i = next(ARMOR_ORDER.length, ARMOR_ORDER.indexOf(LOADOUT.armor), j => armorUnlocked(ARMOR_ORDER[j])); LOADOUT.armor = ARMOR_ORDER[i]; }
     else if (UI.row === 1) LOADOUT.gren = next(GRENADES.length, LOADOUT.gren, grenUnlocked);
     else if (UI.row === 2) SETTINGS.difficulty = DIFFICULTY.order[next(DIFFICULTY.order.length, DIFFICULTY.order.indexOf(SETTINGS.difficulty), () => true)];
-    else SETTINGS.weather = WEATHER.order[next(WEATHER.order.length, WEATHER.order.indexOf(SETTINGS.weather), () => true)];
+    else if (UI.row === 3) SETTINGS.weather = WEATHER.order[next(WEATHER.order.length, WEATHER.order.indexOf(SETTINGS.weather), () => true)];
+    else SETTINGS.mode = MODES.order[next(MODES.order.length, MODES.order.indexOf(SETTINGS.mode), () => true)];
     SFX.click(); saveLoadout(); saveSettings(); return;
   }
   const cfg = uiCfg();
@@ -1928,7 +2009,7 @@ function uiSetWeapon(i) {
 function uiDeploy() {
   saveLoadout();
   if (state === 'gear') { applyLoadout(); state = 'play'; for (const k in K) K[k] = false; SFX.bolt(); }
-  else { state = 'play'; reset(); stats.start = time; SFX.bolt(); }
+  else { beginRun(); state = 'play'; reset(); stats.start = time; SFX.bolt(); }
 }
 
 // ------------------------------------------------------------------ input ---
@@ -2104,20 +2185,23 @@ function uiDrawGear() {
       else if (it.d) wrapText(it.d, 24).forEach((l, j) => text(c, l, x + 6, y + 29 + j * 8, on ? '#c8d890' : '#6a6a64'));
     });
   };
-  grp('ARMOR', 26, ARMOR_ORDER.map(k => ({ n: ARMOR[k].n, d: ARMOR[k].d, locked: !armorUnlocked(k), lock: unlockText('armor', k) })), ARMOR_ORDER.indexOf(LOADOUT.armor), 0, i => { LOADOUT.armor = ARMOR_ORDER[i]; });
-  grp('GRENADES', 84, GRENADES.map((g, i) => ({ n: g.n, d: g.c ? g.c + ' FRAGMENTATION GRENADES' : 'NO GRENADES, EXTRA AMMO', locked: !grenUnlocked(i), lock: unlockText('grenades', i) })), LOADOUT.gren, 1, i => { LOADOUT.gren = i; });
-  grp('DIFFICULTY', 142, DIFFICULTY.order.map(k => ({ n: DIFFICULTY[k].n })), DIFFICULTY.order.indexOf(SETTINGS.difficulty), 2, i => { SETTINGS.difficulty = DIFFICULTY.order[i]; }, { h: 18, w: 76, step: 80 });
-  grp('WEATHER', 176, WEATHER.order.map(k => ({ n: WEATHER.names[k] })), WEATHER.order.indexOf(SETTINGS.weather), 3, i => { SETTINGS.weather = WEATHER.order[i]; }, { h: 18, w: 60, step: 64 });
-  const desc = UI.row === 3 ? WEATHER.desc[SETTINGS.weather] : DIFFICULTY[SETTINGS.difficulty].d;
-  wrapText(desc, 60).forEach((l, i) => text(c, l, 8, 212 + i * 8, '#a8a290'));
+  grp('ARMOR', 22, ARMOR_ORDER.map(k => ({ n: ARMOR[k].n, d: ARMOR[k].d, locked: !armorUnlocked(k), lock: unlockText('armor', k) })), ARMOR_ORDER.indexOf(LOADOUT.armor), 0, i => { LOADOUT.armor = ARMOR_ORDER[i]; });
+  grp('GRENADES', 78, GRENADES.map((g, i) => ({ n: g.n, d: g.c ? g.c + ' FRAGMENTATION GRENADES' : 'NO GRENADES, EXTRA AMMO', locked: !grenUnlocked(i), lock: unlockText('grenades', i) })), LOADOUT.gren, 1, i => { LOADOUT.gren = i; });
+  grp('DIFFICULTY', 134, DIFFICULTY.order.map(k => ({ n: DIFFICULTY[k].n })), DIFFICULTY.order.indexOf(SETTINGS.difficulty), 2, i => { SETTINGS.difficulty = DIFFICULTY.order[i]; }, { h: 18, w: 76, step: 80 });
+  grp('WEATHER', 166, WEATHER.order.map(k => ({ n: WEATHER.names[k] })), WEATHER.order.indexOf(SETTINGS.weather), 3, i => { SETTINGS.weather = WEATHER.order[i]; }, { h: 18, w: 60, step: 64 });
+  grp('MODE', 198, MODES.order.map(k => ({ n: MODES.names[k] })), MODES.order.indexOf(SETTINGS.mode), 4, i => { SETTINGS.mode = MODES.order[i]; }, { h: 18, w: 76, step: 80 });
+  const desc = UI.row === 4 ? MODES.desc[SETTINGS.mode] : UI.row === 3 ? WEATHER.desc[SETTINGS.weather] : DIFFICULTY[SETTINGS.difficulty].d;
+  wrapText(desc, 70).forEach((l, i) => text(c, l, 8, 232 + i * 8, '#a8a290'));
   c.fillStyle = '#101216'; c.fillRect(330, 26, 142, 134); c.fillStyle = '#23262b'; c.fillRect(330, 26, 142, 1); c.fillRect(330, 159, 142, 1);
   drawSoldierPreview(LOADOUT.primary, 400, 150);
   text(c, 'PRIMARY ' + WDEF[LOADOUT.primary.id].n, 332, 168, '#8a8478');
   text(c, 'SECONDARY ' + WDEF[LOADOUT.secondary.id].n, 332, 178, '#8a8478');
   text(c, 'SPEED X' + (ARMOR[LOADOUT.armor].speed).toFixed(2), 332, 188, '#8a8478');
-  text(c, 'CAREER KILLS ' + PROFILE.kills, 332, 202, '#9a927c');
-  text(c, 'BEST SCORE ' + PROFILE.bestScore, 332, 212, '#9a927c');
-  text(c, 'MISSIONS ' + PROFILE.missions + '  WON ' + PROFILE.wins, 332, 222, '#9a927c');
+  text(c, 'CAREER KILLS ' + PROFILE.kills, 332, 196, '#9a927c');
+  text(c, 'BEST SCORE ' + PROFILE.bestScore, 332, 206, '#9a927c');
+  text(c, 'MISSIONS ' + PROFILE.missions + '  WON ' + PROFILE.wins, 332, 216, '#9a927c');
+  text(c, 'BEST OPERATION STAGE ' + (PROFILE.opBest || 0) + '/' + OPERATION.stages, 332, 226, '#9a927c');
+  { const d = (PROFILE.daily || {})[dailyKey()]; text(c, 'DAILY BEST ' + (d || '-'), 332, 236, '#9a927c'); }
   uiFooter();
 }
 function uiFooter() {
@@ -2220,6 +2304,7 @@ function updateHints(dt) {
 function extendPlayer(p) {
   Object.assign(p, { slideT: 0, slideCd: 0, slideDir: 1, shield: 0, boostT: 0, supp: 0, recoil: 0, breath: RECOIL.breath.max, breathLock: 0,
     kickPx: 0, peek: 1, campT: 0, campX: 0, flushCd: 0, holding: false, cover: false, sprintT: 0, swayPhase: Math.random() * 10, lastDmgT: -9, invuln: 0 });
+  if (RUN) { p.hpMax = Math.round(p.hpMax * (1 + perkVal('vitality'))); p.hp = p.hpMax; p.nades += perkVal('bandolier'); }
 }
 let hitStopT = 0;
 function hitStop(secs) { if (SETTINGS.slowmo) hitStopT = Math.max(hitStopT, secs); }
@@ -2316,7 +2401,7 @@ function currentSpread() {                                  // base spread used 
   if (st.bipod && p.stance !== 'stand') sp *= 0.6;
   return sp * (1 + p.recoil * RECOIL.spreadGain) + p.supp * SUPPRESS.spread;
 }
-function playerDamageMult() { return player.boostT > 0 ? PICKUPS.boost.mult : 1; }
+function playerDamageMult() { return (player.boostT > 0 ? PICKUPS.boost.mult : 1) * (1 + perkVal('firepower')); }
 function drawReticle() {
   if (!SETTINGS.reticle || player.dead || state !== 'play') return;
   const o = aimInfo(), p = player, a = (p.face > 0 ? 0 : Math.PI) + (p.face > 0 ? 1 : -1) * aimOffset();
@@ -2358,7 +2443,7 @@ function nearMissEnemies(bl) {
 // ============================================================ damage hooks ===
 function applyDamageToPlayer(d, selfInflicted) {              // difficulty scaling then armor shield; returns the health damage
   const p = player;
-  if (!selfInflicted) d *= DIFF().enemyDmg;
+  if (!selfInflicted) d *= DIFF().enemyDmg * runMult('dmg');
   if (p.shield > 0) { const a = Math.min(p.shield, d); p.shield -= a; d -= a; }
   stats.damage += d; p.lastDmgT = time;
   return d;
@@ -2366,7 +2451,7 @@ function applyDamageToPlayer(d, selfInflicted) {              // difficulty scal
 function regenStep(dt) {
   const p = player, D = DIFF();
   if (!D.regen) return;
-  const delay = p.cover ? Math.min(D.regenDelay, SUPPRESS.coverRegenDelay) : D.regenDelay;
+  const delay = (p.cover ? Math.min(D.regenDelay, SUPPRESS.coverRegenDelay) : D.regenDelay) * (1 - perkVal('medic'));
   if (p.noDmg > delay && p.hp < p.hpMax) p.hp = Math.min(p.hpMax, p.hp + 9 * dt);
 }
 
@@ -2376,18 +2461,18 @@ function dropLoot(e, dir) {
   const D = DIFF();
   let n = 0;
   if (e.nades > 0 && PICKUPS.carriedGrenadeDrop) spawnPickup('nade', e.x, dir, n++);
-  for (const [type, chance] of Object.entries(e.T.drop || {})) if (n < 2 && Math.random() < chance * D.drops) spawnPickup(type, e.x, dir, n++);
+  for (const [type, chance] of Object.entries(e.T.drop || {})) if (n < 2 && Math.random() < chance * D.drops * runMult('drops')) spawnPickup(type, e.x, dir, n++);
 }
 function applyPickup(k) {
   const p = player;
   if (k.type === 'ammo') {
-    const add = Math.max(Math.round(p.gst.mag * 1.5), PICKUPS.ammo.floor), cap = Math.max(p.gst.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap);
+    const add = Math.round(Math.max(Math.round(p.gst.mag * 1.5), PICKUPS.ammo.floor) * (1 + perkVal('scav'))), cap = Math.max(p.gst.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap);
     p.reserve = Math.min(cap, p.reserve + add);
     const o = p.guns[1 - p.cur], os = gunStats(o.cfg);                      // the holstered gun gets a share too
     o.reserve = Math.min(Math.max(os.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap), o.reserve + Math.round(add * PICKUPS.ammo.otherShare));
     return '+' + add + ' AMMO';
   }
-  if (k.type === 'nade') { p.nades = Math.min(PICKUPS.nade.cap, p.nades + 1); return PICKUPS.nade.label; }
+  if (k.type === 'nade') { p.nades = Math.min(PICKUPS.nade.cap + perkVal('bandolier'), p.nades + 1); return PICKUPS.nade.label; }
   if (k.type === 'armor') { p.shield = Math.min(PICKUPS.armor.max, p.shield + PICKUPS.armor.gain); return PICKUPS.armor.label; }
   if (k.type === 'boost') { p.boostT = PICKUPS.boost.secs; return PICKUPS.boost.label; }
   p.hp = Math.min(p.hpMax, p.hp + PICKUPS.med.heal); return PICKUPS.med.label;
@@ -2422,7 +2507,8 @@ function breakProp(p) {
   const cols = cfg.debris || ['#555'];
   for (let i = 0; i < 12; i++) parts.push({ kind: 'px', x: c.x + rand(-p.w / 2, p.w / 2), y: c.y + rand(-p.h / 3, p.h / 3), vx: rand(-90, 90), vy: rand(-170, -40), g: 520, life: rand(0.5, 1.1), col: cols[(Math.random() * cols.length) | 0], stick: true });
   dust(c.x, GY, true);
-  if (cfg.drop && Math.random() < cfg.drop * DIFF().drops) spawnPickup(['ammo', 'med', 'armor', 'nade'][(Math.random() * 4) | 0], c.x, 0);
+  if (p.target) { addScore(OPERATION.targets.score); parts.push({ kind: 'label', x: c.x, y: c.y - 24, txt: OPERATION.targets.label, life: 1.2 }); }
+  if (cfg.drop && !p.target && Math.random() < cfg.drop * DIFF().drops) spawnPickup(['ammo', 'med', 'armor', 'nade'][(Math.random() * 4) | 0], c.x, 0);
 }
 function detonateProp(p) {
   const c = propCenter(p), B = PROPS.barrel;
@@ -2484,7 +2570,7 @@ function drawPropExtras() {                                                // sc
 const ENEMY_STEP = { max: 30, rise: 260, fall: 320, hw: 5 };       // how tall a prop a soldier can climb, and how fast
 function newEnemy(x, kind, patrol, type) {
   type = type || ENEMY_KIND_TYPE[kind] || 'rifle';
-  const T = ENEMY_TYPES[type], D = DIFF(), hp = T.hp * D.enemyHp;
+  const T = ENEMY_TYPES[type], D = DIFF(), hp = T.hp * D.enemyHp * runMult('hp');
   return { x, y: GY, face: -1, kind, type, T, stance: kind === 'crouch' ? 'crouch' : 'stand', hp, hpMax: hp, home: x, patrol,
     alert: false, vx: 0, phase: Math.random(), cd: rand(0.8, 1.6), burst: 0, burstCd: 0, ammo: 15, reload: null, gun: enemyGun(x, T.gunPool),
     shotT: -9, hurtT: 0, flash: 0, dead: false, deathT: 0, trans: null, lastFrame: -1, idleOff: Math.random() * 3,
@@ -2748,6 +2834,7 @@ function updateBoss(dt) {
 let mission = null, cp = null, endButtons = [];
 const clone2 = o => JSON.parse(JSON.stringify(o));
 function pickWeather() {
+  if (MISSION.weather) return MISSION.weather;
   const w = SETTINGS.weather;
   return w === 'auto' ? WEATHER.autoCycle[PROFILE.missions % WEATHER.autoCycle.length] : w;
 }
@@ -2759,12 +2846,14 @@ function missionInit() {
 function systemsReset() {
   Object.assign(stats, { score: 0, headshots: 0, damage: 0, streak: 0, lastKill: -99, bestStreak: 0, byType: {}, barrelKills: 0, nadeKills: 0, respawns: 0, objectives: 0 });
   missionInit();
+  if (RUN) runStageStart();
 }
 const curObj = () => (mission ? MISSION.objectives[mission.i] : null);
 function gateLimit() { const o = curObj(); return o && o.gate ? o.gate - 8 : Infinity; }
 function objRemaining(o) { return enemies.filter(e => !e.dead && !e.dyn && e.home >= o.zone[0] && e.home <= o.zone[1]).length; }
-function objText() {
+function objTextBase() {
   const o = curObj(); if (!o) return '';
+  if (o.type === 'destroy') return o.text + '  ' + targetsLeft() + ' LEFT';
   if (o.type === 'clear') return o.text + '  ' + objRemaining(o) + ' LEFT';
   if (o.type === 'defend') return o.text + '  ' + Math.max(0, Math.ceil(o.secs - mission.defendT)) + 'S';
   return o.text;
@@ -2779,7 +2868,7 @@ function completeObjective() {
   addScore(o.score); stats.objectives++;
   mission.i++; mission.defendT = 0; mission.waveT = 0;
   SFX.pickup(); banner('OBJECTIVE COMPLETE', 2, '#b8d070');
-  if (o.type !== 'boss') saveCheckpoint();
+  if (o.endsStage) stageClear(); else if (o.type !== 'boss') saveCheckpoint();
 }
 function spawnFlanker(type) { spawnEnemy(camX - 36, type, 1); }
 function updateObjectives(dt) {
@@ -2787,6 +2876,7 @@ function updateObjectives(dt) {
   for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
   if (o.type === 'reach') { if (p.x >= o.x) completeObjective(); }
   else if (o.type === 'clear') { if (p.x > o.zone[0] - 80 && objRemaining(o) === 0) completeObjective(); }
+  else if (o.type === 'destroy') { if (p.x > o.zone[0] - 80 && targetsLeft() === 0) completeObjective(); }
   else if (o.type === 'defend') {
     if (Math.abs(p.x - o.x) <= o.r) {
       mission.defendT += dt; mission.waveT -= dt;
@@ -2820,7 +2910,7 @@ function respawn() {
   camX = clamp(p.x - VW / 2, 0, LEVEL_END - VW); camLook = 40; endT = 0; mission.preview = null;
   state = 'play'; banner('RESPAWNED   ' + mission.lives + ' LEFT', 2, '#e0b05a');
 }
-function restartMission() { commitIfNeeded(false); state = 'play'; reset(); stats.start = time; }
+function restartMission() { commitIfNeeded(false); beginRun(); state = 'play'; reset(); stats.start = time; }
 function commitIfNeeded(win) { if (!mission.committed) finishMission(win); }
 
 // --------------------------------------------------------- scoring summary --
@@ -2830,18 +2920,19 @@ function summarize(win) {
   const rows = {
     base: Math.round(stats.score),
     accuracy: Math.round(acc * 100 * SCORE.accuracy * D.score),
-    time: win ? Math.round(Math.max(0, SCORE.parTime - secs) * SCORE.perSecondUnderPar * D.score) : 0,
+    time: win ? Math.round(Math.max(0, SCORE.parTime * (runScale() > 1 ? runScale() * OPERATION.parScale : 1) - secs) * SCORE.perSecondUnderPar * D.score) : 0,
     damage: -Math.round(stats.damage * SCORE.perDamageTaken),
   };
   const total = Math.max(0, rows.base + rows.accuracy + rows.time + rows.damage);
-  let grade = SCORE.lowest; for (const [g, v] of SCORE.grades) if (total >= v) { grade = g; break; }
+  let grade = SCORE.lowest; for (const [g, v] of SCORE.grades) if (total >= v * (runScale() > 1 ? runScale() * OPERATION.gradeScale : 1)) { grade = g; break; }
   return { win, secs, acc: Math.round(acc * 100), rows, total, grade, difficulty: D.n };
 }
 function finishMission(win) {
   if (mission.committed) return mission.result;
   const r = summarize(win);
   PROFILE.missions++; if (win) PROFILE.wins++;
-  r.newBest = r.total > PROFILE.bestScore;
+  if (RUN) runFinish(r, win);
+  r.newBest = !RUN && r.total > PROFILE.bestScore;
   if (r.newBest) { PROFILE.bestScore = r.total; PROFILE.bestGrade = win ? r.grade : PROFILE.bestGrade; }
   const unlocked = [];
   for (const [id, n] of Object.entries(UNLOCK.weapons)) if (mission.killsAtStart < n && PROFILE.kills >= n) unlocked.push(WDEF[id].n);
@@ -2925,9 +3016,10 @@ function hintTriggers() {
   if (p.gst && p.gst.look > 0 && stats.shots > 20) hint('steady');
   const g = gateLimit(); if (g < Infinity && Math.abs(p.x - (g + 8)) < 140) hint('gate');
   if (pickups.some(k => k.x > camX && k.x < camX + VW)) hint('pickup');
+  if (props.some(q => q.target && q.x > camX && q.x < camX + VW)) hint('target');
 }
 function systemsUpdate(dt) {
-  updateShove(dt); updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
+  runUpdate(dt); updateShove(dt); updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
   hintTriggers(); updateHints(dt);
   if (streakMsg && (streakMsg.t -= dt) <= 0) streakMsg = null;
   if (bannerMsg && (bannerMsg.t -= dt) <= 0) bannerMsg = null;
@@ -3005,7 +3097,8 @@ function drawSystemsWorld() {
   if (o && o.type === 'defend') drawRadio(o);
   const g = gateLimit(); if (g < Infinity) drawGate(g + 8);
   for (const e of enemies) if (!e.dead && e.snipe) drawSniperLaser(e);
-  drawBossTells(); drawWaves(); drawCoverIcon(); drawReticle();
+  if (o && o.endsStage) drawExtract(o.x);
+  drawTargets(); drawBossTells(); drawWaves(); drawCoverIcon(); drawReticle();
 }
 
 // ================================================================== HUD ======
@@ -3072,7 +3165,7 @@ const PAUSE_ITEMS = [
   { label: () => 'HINTS  ' + (SETTINGS.hints ? 'ON' : 'OFF'), adj: () => { SETTINGS.hints = !SETTINGS.hints; } },
   { label: () => 'SLOW MOTION  ' + (SETTINGS.slowmo ? 'ON' : 'OFF'), adj: () => { SETTINGS.slowmo = !SETTINGS.slowmo; } },
   { label: () => 'CONTROLS', act: () => { KEYS.sel = 0; KEYS.wait = null; state = 'keys'; } },
-  { label: () => 'RESTART MISSION', act: () => restartMission() },
+  { label: () => (RUN ? 'NEW RUN' : 'RESTART MISSION'), act: () => restartMission() },
   { label: () => 'QUIT TO LOADOUT', act: () => { commitIfNeeded(false); uiOpen('loadout'); } },
 ];
 function pauseStep() {
@@ -3171,21 +3264,24 @@ function drawEnd() {
   c.fillStyle = `rgba(5,5,7,${a})`; c.fillRect(0, 0, VW, VH);
   if (endT < 0.5) return;
   const win = state === 'win', r = mission.result || summarize(win), F = PROFILE;
-  const t = win ? 'MISSION COMPLETE' : 'KILLED IN ACTION';
+  const t = RUN ? (RUN.mode === 'daily' ? (win ? 'DAILY COMPLETE' : 'DAILY FAILED') : (win ? 'OPERATION COMPLETE' : 'OPERATION FAILED')) : (win ? 'MISSION COMPLETE' : 'KILLED IN ACTION');
+  if (RUN) text(c, RUN.mode === 'daily' ? 'DAILY ' + dailyKey() + '  ' + RUN.name : RUN.name + '  STAGE ' + (RUN.stage + 1) + '/' + RUN.stages + '  SEED ' + RUN.seed, 16, 33, '#c07a50');
   text(c, t, 16, 12, win ? '#b8d070' : '#e05040', 3);
   const gcol = { S: '#f0d060', A: '#b8d070', B: '#8ab0d0', C: '#c8a060', D: '#c86050' }[r.grade] || '#c86050';
-  if (win) { text(c, r.grade, VW - 70, 14, gcol, 6, '#1a120c'); text(c, 'GRADE', VW - 70, 52, '#7e786a'); }
+  if (win) { text(c, 'GRADE', VW - 70, 4, '#7e786a'); text(c, r.grade, VW - 70, 14, gcol, 6, '#1a120c'); }
   const row = (x, y, k, v, col = '#e8e0c8') => { text(c, k, x, y, '#9a927c'); const s = String(v); text(c, s, x + 200 - textW(s), y, col); };
   const m = Math.floor(r.secs / 60), sc = String(r.secs % 60).padStart(2, '0');
   const left = [['KILLS', stats.kills], ['HEADSHOTS', stats.headshots], ['ACCURACY', r.acc + '%'], ['TIME', m + ':' + sc], ['DAMAGE TAKEN', Math.round(stats.damage)],
-    ['BEST STREAK', stats.bestStreak], ['BARREL KILLS', stats.barrelKills], ['GRENADE KILLS', stats.nadeKills], ['OBJECTIVES', stats.objectives + '/' + (MISSION.objectives.length)], ['RESPAWNS', stats.respawns]];
+    ['BEST STREAK', stats.bestStreak], ['BARREL KILLS', stats.barrelKills], ['GRENADE KILLS', stats.nadeKills], RUN ? ['STAGES CLEARED', RUN.stage + (win ? 1 : 0) + '/' + RUN.stages] : ['OBJECTIVES', stats.objectives + '/' + (MISSION.objectives.length)], ['RESPAWNS', stats.respawns]];
   left.forEach(([k, v], i) => row(16, 48 + i * 11, k, v));
   const R = r.rows, sgn = v => (v < 0 ? '-' : '+') + Math.abs(v);
   const right = [['KILLS AND OBJECTIVES', R.base], ['ACCURACY BONUS', sgn(R.accuracy)], ['TIME BONUS', sgn(R.time)], ['DAMAGE PENALTY', sgn(R.damage)]];
   right.forEach(([k, v], i) => row(236, 48 + i * 11, k, v));
   c.fillStyle = '#3a3e46'; c.fillRect(236, 94, 200, 1);
   row(236, 99, 'TOTAL', r.total, '#f0d060'); text(c, r.difficulty + ' DIFFICULTY', 236, 112, '#7e786a');
-  row(236, 126, 'BEST SCORE', Math.max(F.bestScore, r.total)); if (r.newBest) text(c, 'NEW BEST', 236, 138, '#b8d070');
+  if (r.run && r.run.mode === 'daily') { row(236, 126, 'DAILY BEST', r.dailyBest); if (r.dailyNew) text(c, 'NEW BEST', 236, 138, '#b8d070'); }
+  else if (r.run) row(236, 126, 'BEST STAGE', (F.opBest || 0) + '/' + r.run.stages);
+  else { row(236, 126, 'BEST SCORE', Math.max(F.bestScore, r.total)); if (r.newBest) text(c, 'NEW BEST', 236, 138, '#b8d070'); }
   row(236, 150, 'CAREER KILLS', F.kills, '#9a927c');
   if (r.unlocked && r.unlocked.length) {
     text(c, 'UNLOCKED', 16, 166, '#f0d060'); text(c, r.unlocked.slice(0, 4).join('   '), 70, 166, '#e8e0c8');
@@ -3196,7 +3292,7 @@ function drawEnd() {
     uiBtn(174, by, 130, 22, 'RESTART', restartMission);
     uiBtn(312, by, 150, 22, 'LOADOUT', () => { commitIfNeeded(false); uiOpen('loadout'); });
   } else {
-    uiBtn(16, by, 220, 22, win ? 'PLAY AGAIN' : 'REDEPLOY', endPrimary, { on: true });
+    uiBtn(16, by, 220, 22, RUN ? (RUN.mode === 'daily' ? 'TRY AGAIN' : 'NEW OPERATION') : (win ? 'PLAY AGAIN' : 'REDEPLOY'), endPrimary, { on: true });
     uiBtn(244, by, 220, 22, 'LOADOUT', () => { commitIfNeeded(win); uiOpen('loadout'); });
   }
   if (!TOUCH) text(c, can ? 'ENTER RESPAWN   R RESTART   TAB LOADOUT' : 'ENTER ' + (win ? 'PLAY AGAIN' : 'REDEPLOY') + '   TAB LOADOUT', 16, 222, '#7e786a');
@@ -3212,6 +3308,259 @@ function tintSheet(img, color, amount) {
 }
 function buildTints() {
   for (const [type, T] of Object.entries(ENEMY_TYPES)) if (T.tint) for (const part of ['body', 'fore']) IMG['enemy_' + part + '_' + type] = tintSheet(IMG['enemy_' + part], T.tint[0], T.tint[1]);
+}
+
+// =============================================================================
+//  FRONTLINE - operation and daily modes: seeded mission generator, run state,
+//  upgrade choices between stages. Concatenated after systems.js (shared scope).
+//  Every tunable lives in OPERATION / PERKS (config.js).
+// =============================================================================
+
+// ------------------------------------------------------------------ seeds ----
+function makeRng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function opName(seed) { const r = makeRng(seed), W = OPERATION.words; return W.adj[(r() * W.adj.length) | 0] + ' ' + W.noun[(r() * W.noun.length) | 0]; }
+function dailyKey() { return new Date().toISOString().slice(0, 10); }
+function dailySeed() { return Number(dailyKey().replace(/-/g, '')); }
+function weightedPick(r, list) {                      // list of [item, weight]
+  let t = 0; for (const [, w] of list) t += w;
+  let x = r() * t; for (const [it, w] of list) { x -= w; if (x <= 0) return it; }
+  return list[list.length - 1][0];
+}
+
+// -------------------------------------------------------------- generator ----
+function genMission(run) {
+  const O = OPERATION, st = run.stage, r = makeRng((run.seed * 31 + st * 7919 + 17) >>> 0);
+  const isFinal = st === run.stages - 1;
+  const mut = (st >= O.mutatorFrom || run.mode === 'daily') ? O.mutators[(r() * O.mutators.length) | 0] : null;
+  const mk = k => (mut && mut[k]) || 0;
+  const nSeg = O.segments[Math.min(st, O.segments.length - 1)];
+  const entry = Math.round(O.entry[0] + r() * (O.entry[1] - O.entry[0]));
+  const bounds = [entry];
+  for (let i = 1; i <= nSeg; i++) bounds.push(Math.round(entry + (O.corridorEnd - entry) * i / nSeg + (i < nSeg ? (r() - 0.5) * O.boundJitter : 0)));
+
+  const types = []; let defends = 0;
+  for (let i = 0; i < nSeg; i++) {
+    let t = weightedPick(r, Object.entries(O.segWeights));
+    if (t === 'defend' && defends) t = 'clear';
+    if (t === 'defend') defends++;
+    types.push(t);
+  }
+  const used = {}, txt = k => { const l = O.objText[k]; for (let i = 0; i < 8; i++) { const t = l[(r() * l.length) | 0]; if (!used[t]) { used[t] = 1; return t; } } return l[0]; };
+  const objectives = [{ id: 'in', type: 'reach', x: entry, text: txt('reach'), score: O.score.reach }];
+  types.forEach((t, i) => {
+    const a = bounds[i], b = bounds[i + 1], o = { id: 's' + i, type: t, gate: b, text: txt(t), score: O.score[t] };
+    if (t === 'defend') Object.assign(o, { x: (a + b) >> 1, r: O.defend.r, secs: Math.round(O.defend.secs + st * O.defend.perStage),
+      waves: { every: O.defend.every, count: [1, st > 1 ? 3 : 2], maxAlive: O.defend.maxAlive, types: O.waveTypes[Math.min(st, O.waveTypes.length - 1)] } });
+    else o.zone = [a, b];
+    objectives.push(o);
+  });
+  objectives.push({ id: 'arena', type: 'reach', x: O.extractX, text: isFinal ? O.objText.arena : O.objText.extract, score: 400, endsStage: !isFinal });
+  if (isFinal) objectives.push(Object.assign({}, MISSION_CLASSIC.objectives.find(o => o.type === 'boss')));
+
+  // ---- props: targets first, then cover scattered along the whole corridor
+  const L = O.layout, props = [], occ = [];
+  const fits = (x, w) => !occ.some(([a, b]) => x < b + L.pad && x + w > a - L.pad);
+  const put = (t, x, top, o) => { const w = PROP_DEF[t].w; if (!top) { if (!fits(x, w)) return false; occ.push([x, x + w]); } props.push([t, x, top, o]); return true; };
+  types.forEach((t, i) => {
+    if (t !== 'destroy') return;
+    const a = bounds[i], b = bounds[i + 1], n = O.targets.count[0] + ((r() * (O.targets.count[1] - O.targets.count[0] + 1)) | 0);
+    for (let j = 0; j < n; j++) {
+      const x = Math.round(a + 110 + (b - a - 220) * (j + 0.5) / n + (r() - 0.5) * 60);
+      if (put('crate', x, false, { target: true }) && r() < O.targets.barrelBesideChance) put('barrel', x + 34, false, { explosive: true });
+    }
+  });
+  const wl = L.weights.map(([t, w]) => [t, t === 'barrel' ? w * (mk('barrels') || 1) : w]);
+  for (let x = L.start; x < 3900;) {
+    const t = weightedPick(r, wl), w = PROP_DEF[t].w;
+    if (t === 'crate' && r() < L.stackChance) {
+      if (fits(x, 62)) { put('crate', x, false); put('crate', x + 32, false); put('crate', x + 16, true); }
+      x += 62;
+    } else {
+      put(t, x, false, t === 'barrel' ? { explosive: r() < L.barrelChance * (mk('barrels') || 1) } : undefined);
+      x += w;
+    }
+    x += L.gap[0] + r() * (L.gap[1] - L.gap[0]);
+  }
+  if (isFinal) for (const [t, x] of L.arenaProps) put(t, x, false);
+
+  // ---- enemies
+  const D = O.density, enemies = [], ex = [];
+  const weights = st2 => O.enemyWeights.filter(e => st2 >= e[1]).map(e => [e[0], (e[2] + e[3] * (st2 - e[1])) * (e[0] === 'armor' ? 1 + mk('armor') : 1)]);
+  const wt = weights(st), snipMax = O.maxSnipers + mk('snipers');
+  const addEnemies = (a, b, n) => {
+    let snipers = 0;
+    for (let i = 0; i < n; i++) {
+      let type = weightedPick(r, wt);
+      if (type === 'sniper') { if (snipers >= snipMax) type = 'rifle'; else snipers++; }
+      let x = null;
+      for (let k = 0; k < 14 && x === null; k++) {
+        const c = a + r() * (b - a);
+        if (ex.every(v => Math.abs(v - c) > D.gap) && !occ.some(([p, q]) => c > p - 14 && c < q + 14)) x = c;
+      }
+      if (x === null) continue;
+      ex.push(x);
+      const crouch = type === 'rifle' && r() < D.crouch;
+      enemies.push([Math.round(x), crouch ? 'crouch' : 'stand', crouch || type === 'sniper' ? 0 : Math.round(r() * 50), type]);
+    }
+  };
+  addEnemies(380, entry - 40, D.intro[0] + ((r() * (D.intro[1] - D.intro[0] + 1)) | 0));
+  types.forEach((t, i) => {
+    const a = bounds[i], b = bounds[i + 1];
+    addEnemies(a + 50, b - 50, Math.max(1, Math.round((D.base + st * D.perStage + (b - a) * D.perPx) * D.weights[t] * (mut && mut.enemies ? mut.enemies : 1))));
+  });
+
+  // ---- flankers that appear behind the player as the corridor is crossed
+  const F = O.flankers, fn = Math.min(F.max, F.base + F.perStage * st) + mk('flankers'), flankers = [];
+  for (let i = 0; i < fn; i++) {
+    flankers.push({ x: Math.round(entry + (O.corridorEnd - entry) * (i + 0.6) / fn), type: st >= F.rusherFrom && r() < F.rusherChance ? 'rusher' : 'flanker' });
+  }
+
+  const name = O.names[run.mode] + run.name + (run.mode === 'operation' ? '  ' + (st + 1) + '/' + run.stages : '');
+  return { level: { props, enemies }, mission: Object.assign({}, MISSION_CLASSIC, { name, objectives, flankers, mutator: mut, weather: mut && mut.weather, stage: st, isFinal }) };
+}
+
+// -------------------------------------------------------------- run state ----
+let RUN = null, STAGE_UI = null;
+const perkN = id => (RUN && RUN.perks[id]) || 0;
+const perkVal = id => perkN(id) * PERKS[id].per;
+function runMult(k) {
+  if (!RUN) return 1;
+  const O = OPERATION, st = RUN.stage;
+  if (k === 'hp') return 1 + st * O.hpPerStage;
+  if (k === 'dmg') return 1 + st * O.dmgPerStage;
+  if (k === 'boss') return 1 + st * O.bossPerStage;
+  if (k === 'drops') return (RUN.mut && RUN.mut.drops) || 1;
+  return 1;
+}
+const runScale = () => (RUN && RUN.mode === 'operation' ? RUN.stages : 1);
+function beginRun() {
+  const m = MODES.order.includes(SETTINGS.mode) ? SETTINGS.mode : 'classic';
+  if (m === 'classic') { RUN = null; return; }
+  const seed = m === 'daily' ? dailySeed() : 100000 + ((Math.random() * 900000) | 0);
+  RUN = { mode: m, seed, name: opName(seed), stage: m === 'daily' ? OPERATION.dailyStage : 0, stages: m === 'daily' ? OPERATION.dailyStage + 1 : OPERATION.stages,
+    perks: {}, carry: null, bank: null, lives: DIFF().lives, killsAtStart: PROFILE.kills, mut: null };
+}
+function selectLevel() {                                  // called first thing in reset()
+  if (RUN) { const g = genMission(RUN); LEVEL = g.level; MISSION = g.mission; RUN.mut = g.mission.mutator; }
+  else { LEVEL = LEVEL_CLASSIC; MISSION = MISSION_CLASSIC; }
+}
+function runStageStart() {                                // called at the end of reset() when a run is active
+  const p = player, O = OPERATION, c = RUN.carry;
+  mission.lives = RUN.lives; mission.killsAtStart = RUN.killsAtStart;
+  if (RUN.bank) for (const k in RUN.bank) stats[k] = RUN.bank[k];
+  if (c) {
+    p.guns = clone2(c.guns);
+    for (const g of p.guns) { const s = gunStats(g.cfg), cap = Math.max(s.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap); g.reserve = Math.min(cap, g.reserve + Math.round(cap * O.ammoBetween)); g.mag = s.mag; }
+    loadSlot(p, c.cur);
+    p.hp = Math.min(p.hpMax, Math.round((c.hp / c.hpMax + O.healBetween + perkVal('medic')) * p.hpMax));
+    p.shield = c.shield; p.nades = Math.min(PICKUPS.nade.cap + perkVal('bandolier'), c.nades + O.nadesBetween);
+  }
+  p.shield = Math.max(p.shield, perkVal('plating'));
+  saveCheckpoint();
+  mission.mutT = RUN.mut ? O.mutDelay : 0;
+  banner(MISSION.name, 2.4, '#c07a50');
+}
+function runUpdate(dt) {
+  if (mission.mutT > 0 && (mission.mutT -= dt) <= 0 && RUN && RUN.mut) banner(RUN.mut.n + '  ' + RUN.mut.d, 3.4, '#e0b05a');
+}
+function objText() {
+  const pre = RUN && RUN.mode === 'operation' ? (RUN.stage + 1) + '/' + RUN.stages + '  ' : '';
+  return pre + objTextBase();
+}
+function targetsLeft() { return props.filter(p => p.target).length; }
+
+function stageClear() {
+  const p = player; addScore(OPERATION.stageBonus * (RUN.stage + 1));
+  saveSlot(p);
+  RUN.bank = Object.assign({}, stats);
+  RUN.carry = { guns: clone2(p.guns), cur: p.cur, hp: p.hp, hpMax: p.hpMax, shield: p.shield, nades: p.nades };
+  RUN.lives = mission.lives;
+  STAGE_UI = { offers: pickOffers(), sel: 0, t: 0, next: genMission(Object.assign({}, RUN, { stage: RUN.stage + 1 })).mission };
+  for (const k in K) K[k] = false;
+  state = 'stage'; SFX.pickup();
+}
+function pickOffers() {
+  const ids = Object.keys(PERKS).filter(k => perkN(k) < PERKS[k].max);
+  for (let i = ids.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  return ids.slice(0, OPERATION.perkChoices);
+}
+function choosePerk(id) {
+  if (id) RUN.perks[id] = perkN(id) + 1;
+  if (id === 'second') RUN.lives += PERKS.second.per;
+  SFX.bolt(); RUN.stage++; STAGE_UI = null;
+  state = 'play'; reset();
+  for (const k in K) K[k] = false;
+}
+function stageStep(dt) {
+  const U = STAGE_UI, n = U.offers.length; U.t += dt;
+  if (!n) { if (U.t > 0.6 && hit('Enter', 'Space')) choosePerk(null); return; }
+  if (hit('ArrowLeft', 'KeyA')) { U.sel = (U.sel + n - 1) % n; SFX.click(); }
+  if (hit('ArrowRight', 'KeyD')) { U.sel = (U.sel + 1) % n; SFX.click(); }
+  for (let i = 0; i < n; i++) if (hit('Digit' + (i + 1))) { U.sel = i; if (U.t > 0.4) choosePerk(U.offers[i]); }
+  if (U.t > 0.4 && hit('Enter', 'Space')) choosePerk(U.offers[U.sel]);
+}
+function runFinish(r, win) {                              // called from finishMission when a run is active
+  r.run = { name: RUN.name, mode: RUN.mode, stage: RUN.stage + 1, stages: RUN.stages, seed: RUN.seed, win };
+  if (RUN.mode === 'operation') {
+    PROFILE.opBest = Math.max(PROFILE.opBest || 0, RUN.stage + (win ? 1 : 0));
+    if (win) PROFILE.opWins = (PROFILE.opWins || 0) + 1;
+    PROFILE.opBestScore = Math.max(PROFILE.opBestScore || 0, r.total);
+  } else {
+    const d = PROFILE.daily = PROFILE.daily || {}, k = dailyKey(), prev = d[k] || 0;
+    r.dailyBest = Math.max(prev, r.total); r.dailyNew = r.total > prev; d[k] = r.dailyBest;
+    for (const old of Object.keys(d).sort().slice(0, -OPERATION.dailyKeep)) delete d[old];
+  }
+}
+
+// ---------------------------------------------------------- world overlays ----
+function drawTargets() {
+  const T = OPERATION.targets;
+  for (const p of props) {
+    if (!p.target) continue;
+    const x = Math.floor(p.x + p.w / 2) - camI; if (x < -10 || x > VW + 10) continue;
+    const y = Math.floor(p.y - 10 + Math.sin(time * 5) * T.bob);
+    ctx.fillStyle = '#0b0a07'; ctx.fillRect(x - 4, y - 1, 9, 2); ctx.fillRect(x - 3, y + 1, 7, 2); ctx.fillRect(x - 2, y + 3, 5, 2); ctx.fillRect(x - 1, y + 5, 3, 1);
+    ctx.fillStyle = T.color; ctx.fillRect(x - 3, y, 7, 1); ctx.fillRect(x - 2, y + 1, 5, 1); ctx.fillRect(x - 1, y + 2, 3, 1); ctx.fillRect(x, y + 3, 1, 1);
+    ctx.fillStyle = T.color; ctx.fillRect(Math.floor(p.x) - camI + 2, p.y + 4, p.w - 4, 2);
+  }
+}
+function drawExtract(gx) {
+  const x = Math.floor(gx) - camI; if (x < -6 || x > VW + 6) return;
+  const a = 0.5 + 0.3 * Math.sin(time * 4);
+  ctx.globalAlpha = a; ctx.fillStyle = OPERATION.extractColor;
+  for (let y = GY - 80; y < GY; y += 4) ctx.fillRect(x, y, 1, 2);
+  ctx.fillRect(x - 3, GY - 80, 7, 1); ctx.fillRect(x - 1, GY - 82, 3, 2);
+  ctx.globalAlpha = 1;
+}
+
+// ------------------------------------------------------------ stage screen ----
+function drawStage() {
+  const c = hctx, U = STAGE_UI; UI.regions = [];
+  c.fillStyle = 'rgba(6,7,9,.96)'; c.fillRect(0, 0, VW, VH);
+  text(c, 'STAGE ' + (RUN.stage + 1) + ' CLEARED', 16, 10, '#b8d070', 3, '#1a120c');
+  text(c, RUN.name + '   SEED ' + RUN.seed, 16, 32, '#c07a50');
+  const cr = RUN.carry, row = (x, k, v) => { text(c, k, x, 46, '#7e786a'); text(c, String(v), x + textW(k) + 5, 46, '#e8e0c8'); };
+  row(16, 'KILLS', stats.kills); row(96, 'SCORE', stats.score); row(190, 'HEALTH', Math.round(cr.hp) + '/' + cr.hpMax); row(300, 'RESPAWNS', RUN.lives > 90 ? 'INF' : RUN.lives);
+  text(c, 'CHOOSE AN UPGRADE', 16, 64, '#e0b05a');
+  U.offers.forEach((id, i) => {
+    const P = PERKS[id], x = 13 + i * 154, y = 76, w = 146, h = 76, on = U.sel === i;
+    UI.regions.push({ x, y, w, h, fn: () => { U.sel = i; if (U.t > 0.4) choosePerk(id); } });
+    c.fillStyle = on ? '#2c3320' : '#181a1e'; c.fillRect(x, y, w, h);
+    c.fillStyle = on ? '#9ab04a' : '#2a2d33'; c.fillRect(x, y, w, 1); c.fillRect(x, y + h - 1, w, 1); c.fillRect(x, y, 1, h); c.fillRect(x + w - 1, y, 1, h);
+    text(c, (i + 1) + '  ' + P.n, x + 8, y + 8, on ? '#f0e4c0' : '#a09a88', 1);
+    text(c, 'LEVEL ' + (perkN(id) + 1) + ' OF ' + P.max, x + 8, y + 19, on ? '#c8d890' : '#6a6a64');
+    wrapText(P.d, 30).forEach((l, j) => text(c, l, x + 8, y + 34 + j * 9, on ? '#e8e0c8' : '#8a8478'));
+  });
+  const nx = U.next, mut = nx.mutator;
+  text(c, 'NEXT  ' + nx.name, 16, 164, '#c07a50');
+  if (mut) { text(c, mut.n + '  ' + mut.d, 16, 175, '#e0b05a'); }
+  const owned = Object.keys(RUN.perks).filter(k => RUN.perks[k]).map(k => PERKS[k].n + ' ' + RUN.perks[k]).join('   ');
+  text(c, 'PERKS', 16, 194, '#7e786a');
+  wrapText(owned || 'NONE YET', 70).forEach((l, i) => text(c, l, 56, 194 + i * 9, '#a8a290'));
+  text(c, TOUCH ? 'TAP AN UPGRADE TO CONTINUE' : 'LEFT RIGHT OR 1 2 3 CHOOSE   ENTER CONFIRM', 16, 252, '#5a5e66');
 }
 </script>
 </body></html>

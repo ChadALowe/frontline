@@ -100,7 +100,7 @@ document.addEventListener('pointerdown', e => {
 function menuPointer(vx, vy) {
   menuClickT = performance.now();
   if (state === 'title') { uiOpen('loadout'); SFX.click(); }
-  else if (state === 'loadout' || state === 'gear' || state === 'pause' || state === 'keys') uiPointer(vx, vy);
+  else if (state === 'loadout' || state === 'gear' || state === 'pause' || state === 'keys' || state === 'stage') uiPointer(vx, vy);
   else if ((state === 'dead' || state === 'win') && endT > 1) uiPointer(vx, vy);
 }
 document.getElementById('pausebtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (state === 'play' && !player.dead) openPause(); });
@@ -265,11 +265,12 @@ function addProp(type, x, onTop, opts) {
   if (opts && opts.explosive) p.explosive = true;
   const cfg = PROPS[type];
   p.hpMax = p.explosive ? PROPS.explosiveBarrelHp : (cfg && cfg.hp) || 0; p.hp = p.hpMax;
+  if (opts && opts.target) { p.target = true; p.hpMax = p.hp = OPERATION.targets.hp; }
   props.push(p);
   if (d.solid) boxes.push({ x: x + 1, y: p.y + d.top, w: d.w - 2, h: GY - (p.y + d.top), prop: p });
   return p;
 }
-const LEVEL = {
+const LEVEL_CLASSIC = {
   props: [                                   // [type, x, stacked-on-top, options]
     ['hedgehog', 210], ['wire', 300], ['crate', 430],
     ['barrel', 600, false, { explosive: true }], ['crate', 700],
@@ -290,6 +291,8 @@ const LEVEL = {
     [3610, 'stand', 30], [3700, 'stand', 0, 'rusher'],
   ],
 };
+
+let LEVEL = LEVEL_CLASSIC;                  // swapped for a generated level in operation and daily modes
 
 // =================================================================== STATE ==
 let state = 'title', time = 0, camX = 0, camLook = 0, camLock = 0, shake = 0, hurtFlash = 0;
@@ -324,7 +327,7 @@ function applyLoadout() {                                 // from the in-mission
     if (g.cfg.id !== cfg.id) p.guns[i] = mkSlot(cfg);
     else { g.cfg = clone(cfg); g.mag = Math.min(g.mag, st.mag); }
   });
-  const arm = ARMOR[LOADOUT.armor]; p.hpMax = arm.hp; p.armorSpd = arm.speed; p.hp = Math.min(p.hp, p.hpMax);
+  const arm = ARMOR[LOADOUT.armor]; p.hpMax = Math.round(arm.hp * (1 + perkVal('vitality'))); p.armorSpd = arm.speed; p.hp = Math.min(p.hp, p.hpMax);
   p.nades = Math.max(p.nades, GRENADES[LOADOUT.gren].c);
   p.reload = null; loadSlot(p, p.cur);
 }
@@ -367,12 +370,13 @@ function newPlayer() {
   return p;
 }
 function reset() {
+  selectLevel();
   props = []; boxes = [];
   for (const [t, x, top, o] of LEVEL.props) addProp(t, x, top, o);
   player = newPlayer();
   enemies = LEVEL.enemies.map(([x, k, p, t]) => newEnemy(x, k, p, t));
   bullets = []; parts = []; lights = []; pickups = []; grenades = [];
-  { const bhp = Math.round(BOSS.hp * DIFF().bossHp);
+  { const bhp = Math.round(BOSS.hp * DIFF().bossHp * runMult('boss'));
     boss = { x: ARENA_L + 380, y: GY, face: -1, hp: bhp, max: bhp, active: false, st: 'wait', t: 0, phase: 0, stage: 0, acc: 0, accT: 0, stagCd: 0, dir: 1,
       shotT: -9, spin: 0, flash: 0, dead: false, deathT: 0, vx: 0, fireT: 0, booms: 0, aimOff: 0 }; }
   stats = { kills: 0, shots: 0, hits: 0, start: time };
@@ -548,7 +552,7 @@ function startReload() {
   if (p.reload || p.trans || p.mag >= p.gst.mag || p.reserve <= 0 || !p.ground) return;
   const name = p.stance === 'crouch' ? 'reloadcrouch' : p.stance === 'prone' ? 'reloadprone' : 'reload';
   const a = anim(META.player, name);
-  p.reload = { name, t: 0, dur: a.n * a.ms / 1000 * p.gst.rl, ev: {} };
+  p.reload = { name, t: 0, dur: a.n * a.ms / 1000 * p.gst.rl * (1 - perkVal('quick')), ev: {} };
 }
 function damagePlayer(d, dir, self) {
   const p = player; if (p.dead || state !== 'play' || p.invuln > 0) return;
@@ -618,7 +622,7 @@ function updatePlayer(dt) {
   const sprint = act('sprint') && p.stance === 'stand' && !firing && p.sprintBlock <= 0 && dir !== 0;
   let target = 0;
   if (!locked && dir) {
-    target = dir * p.armorSpd * p.gst.ms * (p.stance === 'crouch' ? PSPEED.crouch : p.stance === 'prone' ? PSPEED.prone : sprint ? PSPEED.run : PSPEED.walk);
+    target = dir * p.armorSpd * (1 + perkVal('sprint')) * p.gst.ms * (p.stance === 'crouch' ? PSPEED.crouch : p.stance === 'prone' ? PSPEED.prone : sprint ? PSPEED.run : PSPEED.walk);
     if (p.land > 0.12) target *= 0.4;
   }
   if (p.slideT > 0) target = p.slideDir * SLIDE.speed * (0.35 + 0.65 * Math.max(0, p.slideT) / SLIDE.time);
@@ -703,6 +707,7 @@ function firePlayer() {
   const sp = currentSpread(), off = aimOffset();
   let kick = st.kick;
   if (st.bipod && p.stance !== 'stand') kick *= 0.4;
+  kick *= 1 - perkVal('steady');
   for (let i = 0; i < st.pel; i++) {
     const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off;
     const life = st.range * (st.pel > 1 ? rand(0.75, 1.1) : 1);
@@ -1232,6 +1237,7 @@ function drawHUD() {
   if (state === 'dead' || state === 'win') drawEnd();
   else if (state === 'pause') drawPause();
   else if (state === 'keys') drawKeys();
+  else if (state === 'stage') drawStage();
 }
 function drawTitle() {
   hctx.fillStyle = 'rgba(6,6,8,.45)'; hctx.fillRect(0, 0, VW, VH);
@@ -1263,6 +1269,7 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 function step(dt) {
+  if (state === 'stage') { stageStep(dt); for (const c in P) delete P[c]; return; }
   if (state === 'pause' || state === 'keys') { pauseStep(); for (const c in P) delete P[c]; return; }
   time += dt;
   if (actHit('mute')) muted = !muted;
@@ -1332,7 +1339,7 @@ window.__sim = (secs, keys = {}, presses = []) => {
     stance: player.stance, kills: stats.kills, cam: Math.round(camX), boss: boss.active ? boss.hp : null,
     gun: player.gun.id, nades: player.nades };
 };
-window.__deploy = () => { state = 'play'; reset(); stats.start = time; };
+window.__deploy = () => { state = 'play'; beginRun(); reset(); stats.start = time; };
 function smoothstep(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
 // =============================================================== BOOT ======

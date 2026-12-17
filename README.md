@@ -60,6 +60,15 @@ All of this is code-only and tuned from named keys in `game/src/config.js` (and 
 - **World:** explosive barrels that chain, breakable crates, armor plates, damage boost and matched-ammo pickups, a slide, and weather (clear, rain, fog, night) that rotates automatically or can be fixed on the gear screen.
 - **Progression:** difficulty (easy, normal, hard, veteran with no regen or respawns), a scored end screen with a grade, career stats, and weapons, armor and grenades unlocked by lifetime kills. Settings, key bindings and profile persist in `localStorage`.
 
+## Operation and daily modes
+
+Pick a **MODE** on the gear screen's GEAR tab (default CLASSIC, the hand-built Duskfall mission).
+
+- **OPERATION:** a random four-stage run built from a seed (shown on the stage and end screens). Each stage has its own layout, 3-4 objectives (clear, defend the radio, or destroy the marked supply caches), cover, enemy mix and flanker timing, and the later stages add a mutator such as AMBUSH, IRON LINE, SNIPER ALLEY, POWDER KEG, FOG BANK, BLACKOUT, DOWNPOUR or SUPPLY RUN. Enemies get tougher each stage. Health, ammo, grenades, armor and respawns carry over (with a partial refill) and you pick one of three **upgrades** after every stage: vitality, hard hitter, quick hands, steady aim, light feet, bandolier, plating, second wind, field medic or scavenger. The final stage ends at the commander. Die with no respawns left and the run is over.
+- **DAILY:** one generated mission with a boss. The layout is the same for everyone on a given date, and your best score for the day is kept locally.
+
+Everything about generation, scaling, mutators and perks is a named key in `OPERATION` / `PERKS` in `game/src/config.js`; the generator and run logic are in `game/src/operation.js`.
+
 ## How the art is made
 
 `art/rig.lua` builds every character frame from a jointed puppet:
@@ -86,4 +95,4 @@ bash build.sh
 ```
 
 This runs both Aseprite scripts, exports the sprite sheets and packs everything into `game/index.html`.
-Game code lives in `game/src/` (`weapons.js`, `config.js`, `game.js`, `ui.js`, `systems.js`, packed in that order). `art/preview.lua` renders contact sheets of chosen frames.
+Game code lives in `game/src/` (`weapons.js`, `config.js`, `game.js`, `ui.js`, `systems.js`, `operation.js`, packed in that order). `art/preview.lua` renders contact sheets of chosen frames.

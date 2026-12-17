@@ -17,7 +17,7 @@ assets = {k: "data:image/png;base64," + base64.b64encode((OUT / f).read_bytes())
 meta = {k: json.loads((OUT / f"{k}.meta.json").read_text()) for k in ("player", "enemy", "boss")}
 meta["weapons"] = json.loads((OUT / "weapons.meta.json").read_text())
 # game code = weapons data + core game + loadout UI, concatenated in one script scope
-src = "\n".join((ROOT / "game" / "src" / f).read_text(encoding="utf8") for f in ("weapons.js", "config.js", "game.js", "ui.js", "systems.js"))
+src = "\n".join((ROOT / "game" / "src" / f).read_text(encoding="utf8") for f in ("weapons.js", "config.js", "game.js", "ui.js", "systems.js", "operation.js"))
 tpl = (ROOT / "game" / "src" / "template.html").read_text(encoding="utf8")
 html = tpl.replace("/*DATA*/", "window.ASSETS=" + json.dumps(assets) + ";\nwindow.META=" + json.dumps(meta) + ";").replace("/*GAME*/", src)
 (ROOT / "game" / "index.html").write_text(html, encoding="utf8")

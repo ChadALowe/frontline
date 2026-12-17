@@ -91,6 +91,7 @@ function updateHints(dt) {
 function extendPlayer(p) {
   Object.assign(p, { slideT: 0, slideCd: 0, slideDir: 1, shield: 0, boostT: 0, supp: 0, recoil: 0, breath: RECOIL.breath.max, breathLock: 0,
     kickPx: 0, peek: 1, campT: 0, campX: 0, flushCd: 0, holding: false, cover: false, sprintT: 0, swayPhase: Math.random() * 10, lastDmgT: -9, invuln: 0 });
+  if (RUN) { p.hpMax = Math.round(p.hpMax * (1 + perkVal('vitality'))); p.hp = p.hpMax; p.nades += perkVal('bandolier'); }
 }
 let hitStopT = 0;
 function hitStop(secs) { if (SETTINGS.slowmo) hitStopT = Math.max(hitStopT, secs); }
@@ -187,7 +188,7 @@ function currentSpread() {                                  // base spread used 
   if (st.bipod && p.stance !== 'stand') sp *= 0.6;
   return sp * (1 + p.recoil * RECOIL.spreadGain) + p.supp * SUPPRESS.spread;
 }
-function playerDamageMult() { return player.boostT > 0 ? PICKUPS.boost.mult : 1; }
+function playerDamageMult() { return (player.boostT > 0 ? PICKUPS.boost.mult : 1) * (1 + perkVal('firepower')); }
 function drawReticle() {
   if (!SETTINGS.reticle || player.dead || state !== 'play') return;
   const o = aimInfo(), p = player, a = (p.face > 0 ? 0 : Math.PI) + (p.face > 0 ? 1 : -1) * aimOffset();
@@ -229,7 +230,7 @@ function nearMissEnemies(bl) {
 // ============================================================ damage hooks ===
 function applyDamageToPlayer(d, selfInflicted) {              // difficulty scaling then armor shield; returns the health damage
   const p = player;
-  if (!selfInflicted) d *= DIFF().enemyDmg;
+  if (!selfInflicted) d *= DIFF().enemyDmg * runMult('dmg');
   if (p.shield > 0) { const a = Math.min(p.shield, d); p.shield -= a; d -= a; }
   stats.damage += d; p.lastDmgT = time;
   return d;
@@ -237,7 +238,7 @@ function applyDamageToPlayer(d, selfInflicted) {              // difficulty scal
 function regenStep(dt) {
   const p = player, D = DIFF();
   if (!D.regen) return;
-  const delay = p.cover ? Math.min(D.regenDelay, SUPPRESS.coverRegenDelay) : D.regenDelay;
+  const delay = (p.cover ? Math.min(D.regenDelay, SUPPRESS.coverRegenDelay) : D.regenDelay) * (1 - perkVal('medic'));
   if (p.noDmg > delay && p.hp < p.hpMax) p.hp = Math.min(p.hpMax, p.hp + 9 * dt);
 }
 
@@ -247,18 +248,18 @@ function dropLoot(e, dir) {
   const D = DIFF();
   let n = 0;
   if (e.nades > 0 && PICKUPS.carriedGrenadeDrop) spawnPickup('nade', e.x, dir, n++);
-  for (const [type, chance] of Object.entries(e.T.drop || {})) if (n < 2 && Math.random() < chance * D.drops) spawnPickup(type, e.x, dir, n++);
+  for (const [type, chance] of Object.entries(e.T.drop || {})) if (n < 2 && Math.random() < chance * D.drops * runMult('drops')) spawnPickup(type, e.x, dir, n++);
 }
 function applyPickup(k) {
   const p = player;
   if (k.type === 'ammo') {
-    const add = Math.max(Math.round(p.gst.mag * 1.5), PICKUPS.ammo.floor), cap = Math.max(p.gst.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap);
+    const add = Math.round(Math.max(Math.round(p.gst.mag * 1.5), PICKUPS.ammo.floor) * (1 + perkVal('scav'))), cap = Math.max(p.gst.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap);
     p.reserve = Math.min(cap, p.reserve + add);
     const o = p.guns[1 - p.cur], os = gunStats(o.cfg);                      // the holstered gun gets a share too
     o.reserve = Math.min(Math.max(os.mag * PICKUPS.ammo.capMags, PICKUPS.ammo.minCap), o.reserve + Math.round(add * PICKUPS.ammo.otherShare));
     return '+' + add + ' AMMO';
   }
-  if (k.type === 'nade') { p.nades = Math.min(PICKUPS.nade.cap, p.nades + 1); return PICKUPS.nade.label; }
+  if (k.type === 'nade') { p.nades = Math.min(PICKUPS.nade.cap + perkVal('bandolier'), p.nades + 1); return PICKUPS.nade.label; }
   if (k.type === 'armor') { p.shield = Math.min(PICKUPS.armor.max, p.shield + PICKUPS.armor.gain); return PICKUPS.armor.label; }
   if (k.type === 'boost') { p.boostT = PICKUPS.boost.secs; return PICKUPS.boost.label; }
   p.hp = Math.min(p.hpMax, p.hp + PICKUPS.med.heal); return PICKUPS.med.label;
@@ -293,7 +294,8 @@ function breakProp(p) {
   const cols = cfg.debris || ['#555'];
   for (let i = 0; i < 12; i++) parts.push({ kind: 'px', x: c.x + rand(-p.w / 2, p.w / 2), y: c.y + rand(-p.h / 3, p.h / 3), vx: rand(-90, 90), vy: rand(-170, -40), g: 520, life: rand(0.5, 1.1), col: cols[(Math.random() * cols.length) | 0], stick: true });
   dust(c.x, GY, true);
-  if (cfg.drop && Math.random() < cfg.drop * DIFF().drops) spawnPickup(['ammo', 'med', 'armor', 'nade'][(Math.random() * 4) | 0], c.x, 0);
+  if (p.target) { addScore(OPERATION.targets.score); parts.push({ kind: 'label', x: c.x, y: c.y - 24, txt: OPERATION.targets.label, life: 1.2 }); }
+  if (cfg.drop && !p.target && Math.random() < cfg.drop * DIFF().drops) spawnPickup(['ammo', 'med', 'armor', 'nade'][(Math.random() * 4) | 0], c.x, 0);
 }
 function detonateProp(p) {
   const c = propCenter(p), B = PROPS.barrel;
@@ -355,7 +357,7 @@ function drawPropExtras() {                                                // sc
 const ENEMY_STEP = { max: 30, rise: 260, fall: 320, hw: 5 };       // how tall a prop a soldier can climb, and how fast
 function newEnemy(x, kind, patrol, type) {
   type = type || ENEMY_KIND_TYPE[kind] || 'rifle';
-  const T = ENEMY_TYPES[type], D = DIFF(), hp = T.hp * D.enemyHp;
+  const T = ENEMY_TYPES[type], D = DIFF(), hp = T.hp * D.enemyHp * runMult('hp');
   return { x, y: GY, face: -1, kind, type, T, stance: kind === 'crouch' ? 'crouch' : 'stand', hp, hpMax: hp, home: x, patrol,
     alert: false, vx: 0, phase: Math.random(), cd: rand(0.8, 1.6), burst: 0, burstCd: 0, ammo: 15, reload: null, gun: enemyGun(x, T.gunPool),
     shotT: -9, hurtT: 0, flash: 0, dead: false, deathT: 0, trans: null, lastFrame: -1, idleOff: Math.random() * 3,
@@ -619,6 +621,7 @@ function updateBoss(dt) {
 let mission = null, cp = null, endButtons = [];
 const clone2 = o => JSON.parse(JSON.stringify(o));
 function pickWeather() {
+  if (MISSION.weather) return MISSION.weather;
   const w = SETTINGS.weather;
   return w === 'auto' ? WEATHER.autoCycle[PROFILE.missions % WEATHER.autoCycle.length] : w;
 }
@@ -630,12 +633,14 @@ function missionInit() {
 function systemsReset() {
   Object.assign(stats, { score: 0, headshots: 0, damage: 0, streak: 0, lastKill: -99, bestStreak: 0, byType: {}, barrelKills: 0, nadeKills: 0, respawns: 0, objectives: 0 });
   missionInit();
+  if (RUN) runStageStart();
 }
 const curObj = () => (mission ? MISSION.objectives[mission.i] : null);
 function gateLimit() { const o = curObj(); return o && o.gate ? o.gate - 8 : Infinity; }
 function objRemaining(o) { return enemies.filter(e => !e.dead && !e.dyn && e.home >= o.zone[0] && e.home <= o.zone[1]).length; }
-function objText() {
+function objTextBase() {
   const o = curObj(); if (!o) return '';
+  if (o.type === 'destroy') return o.text + '  ' + targetsLeft() + ' LEFT';
   if (o.type === 'clear') return o.text + '  ' + objRemaining(o) + ' LEFT';
   if (o.type === 'defend') return o.text + '  ' + Math.max(0, Math.ceil(o.secs - mission.defendT)) + 'S';
   return o.text;
@@ -650,7 +655,7 @@ function completeObjective() {
   addScore(o.score); stats.objectives++;
   mission.i++; mission.defendT = 0; mission.waveT = 0;
   SFX.pickup(); banner('OBJECTIVE COMPLETE', 2, '#b8d070');
-  if (o.type !== 'boss') saveCheckpoint();
+  if (o.endsStage) stageClear(); else if (o.type !== 'boss') saveCheckpoint();
 }
 function spawnFlanker(type) { spawnEnemy(camX - 36, type, 1); }
 function updateObjectives(dt) {
@@ -658,6 +663,7 @@ function updateObjectives(dt) {
   for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
   if (o.type === 'reach') { if (p.x >= o.x) completeObjective(); }
   else if (o.type === 'clear') { if (p.x > o.zone[0] - 80 && objRemaining(o) === 0) completeObjective(); }
+  else if (o.type === 'destroy') { if (p.x > o.zone[0] - 80 && targetsLeft() === 0) completeObjective(); }
   else if (o.type === 'defend') {
     if (Math.abs(p.x - o.x) <= o.r) {
       mission.defendT += dt; mission.waveT -= dt;
@@ -691,7 +697,7 @@ function respawn() {
   camX = clamp(p.x - VW / 2, 0, LEVEL_END - VW); camLook = 40; endT = 0; mission.preview = null;
   state = 'play'; banner('RESPAWNED   ' + mission.lives + ' LEFT', 2, '#e0b05a');
 }
-function restartMission() { commitIfNeeded(false); state = 'play'; reset(); stats.start = time; }
+function restartMission() { commitIfNeeded(false); beginRun(); state = 'play'; reset(); stats.start = time; }
 function commitIfNeeded(win) { if (!mission.committed) finishMission(win); }
 
 // --------------------------------------------------------- scoring summary --
@@ -701,18 +707,19 @@ function summarize(win) {
   const rows = {
     base: Math.round(stats.score),
     accuracy: Math.round(acc * 100 * SCORE.accuracy * D.score),
-    time: win ? Math.round(Math.max(0, SCORE.parTime - secs) * SCORE.perSecondUnderPar * D.score) : 0,
+    time: win ? Math.round(Math.max(0, SCORE.parTime * (runScale() > 1 ? runScale() * OPERATION.parScale : 1) - secs) * SCORE.perSecondUnderPar * D.score) : 0,
     damage: -Math.round(stats.damage * SCORE.perDamageTaken),
   };
   const total = Math.max(0, rows.base + rows.accuracy + rows.time + rows.damage);
-  let grade = SCORE.lowest; for (const [g, v] of SCORE.grades) if (total >= v) { grade = g; break; }
+  let grade = SCORE.lowest; for (const [g, v] of SCORE.grades) if (total >= v * (runScale() > 1 ? runScale() * OPERATION.gradeScale : 1)) { grade = g; break; }
   return { win, secs, acc: Math.round(acc * 100), rows, total, grade, difficulty: D.n };
 }
 function finishMission(win) {
   if (mission.committed) return mission.result;
   const r = summarize(win);
   PROFILE.missions++; if (win) PROFILE.wins++;
-  r.newBest = r.total > PROFILE.bestScore;
+  if (RUN) runFinish(r, win);
+  r.newBest = !RUN && r.total > PROFILE.bestScore;
   if (r.newBest) { PROFILE.bestScore = r.total; PROFILE.bestGrade = win ? r.grade : PROFILE.bestGrade; }
   const unlocked = [];
   for (const [id, n] of Object.entries(UNLOCK.weapons)) if (mission.killsAtStart < n && PROFILE.kills >= n) unlocked.push(WDEF[id].n);
@@ -796,9 +803,10 @@ function hintTriggers() {
   if (p.gst && p.gst.look > 0 && stats.shots > 20) hint('steady');
   const g = gateLimit(); if (g < Infinity && Math.abs(p.x - (g + 8)) < 140) hint('gate');
   if (pickups.some(k => k.x > camX && k.x < camX + VW)) hint('pickup');
+  if (props.some(q => q.target && q.x > camX && q.x < camX + VW)) hint('target');
 }
 function systemsUpdate(dt) {
-  updateShove(dt); updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
+  runUpdate(dt); updateShove(dt); updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
   hintTriggers(); updateHints(dt);
   if (streakMsg && (streakMsg.t -= dt) <= 0) streakMsg = null;
   if (bannerMsg && (bannerMsg.t -= dt) <= 0) bannerMsg = null;
@@ -876,7 +884,8 @@ function drawSystemsWorld() {
   if (o && o.type === 'defend') drawRadio(o);
   const g = gateLimit(); if (g < Infinity) drawGate(g + 8);
   for (const e of enemies) if (!e.dead && e.snipe) drawSniperLaser(e);
-  drawBossTells(); drawWaves(); drawCoverIcon(); drawReticle();
+  if (o && o.endsStage) drawExtract(o.x);
+  drawTargets(); drawBossTells(); drawWaves(); drawCoverIcon(); drawReticle();
 }
 
 // ================================================================== HUD ======
@@ -943,7 +952,7 @@ const PAUSE_ITEMS = [
   { label: () => 'HINTS  ' + (SETTINGS.hints ? 'ON' : 'OFF'), adj: () => { SETTINGS.hints = !SETTINGS.hints; } },
   { label: () => 'SLOW MOTION  ' + (SETTINGS.slowmo ? 'ON' : 'OFF'), adj: () => { SETTINGS.slowmo = !SETTINGS.slowmo; } },
   { label: () => 'CONTROLS', act: () => { KEYS.sel = 0; KEYS.wait = null; state = 'keys'; } },
-  { label: () => 'RESTART MISSION', act: () => restartMission() },
+  { label: () => (RUN ? 'NEW RUN' : 'RESTART MISSION'), act: () => restartMission() },
   { label: () => 'QUIT TO LOADOUT', act: () => { commitIfNeeded(false); uiOpen('loadout'); } },
 ];
 function pauseStep() {
@@ -1042,21 +1051,24 @@ function drawEnd() {
   c.fillStyle = `rgba(5,5,7,${a})`; c.fillRect(0, 0, VW, VH);
   if (endT < 0.5) return;
   const win = state === 'win', r = mission.result || summarize(win), F = PROFILE;
-  const t = win ? 'MISSION COMPLETE' : 'KILLED IN ACTION';
+  const t = RUN ? (RUN.mode === 'daily' ? (win ? 'DAILY COMPLETE' : 'DAILY FAILED') : (win ? 'OPERATION COMPLETE' : 'OPERATION FAILED')) : (win ? 'MISSION COMPLETE' : 'KILLED IN ACTION');
+  if (RUN) text(c, RUN.mode === 'daily' ? 'DAILY ' + dailyKey() + '  ' + RUN.name : RUN.name + '  STAGE ' + (RUN.stage + 1) + '/' + RUN.stages + '  SEED ' + RUN.seed, 16, 33, '#c07a50');
   text(c, t, 16, 12, win ? '#b8d070' : '#e05040', 3);
   const gcol = { S: '#f0d060', A: '#b8d070', B: '#8ab0d0', C: '#c8a060', D: '#c86050' }[r.grade] || '#c86050';
-  if (win) { text(c, r.grade, VW - 70, 14, gcol, 6, '#1a120c'); text(c, 'GRADE', VW - 70, 52, '#7e786a'); }
+  if (win) { text(c, 'GRADE', VW - 70, 4, '#7e786a'); text(c, r.grade, VW - 70, 14, gcol, 6, '#1a120c'); }
   const row = (x, y, k, v, col = '#e8e0c8') => { text(c, k, x, y, '#9a927c'); const s = String(v); text(c, s, x + 200 - textW(s), y, col); };
   const m = Math.floor(r.secs / 60), sc = String(r.secs % 60).padStart(2, '0');
   const left = [['KILLS', stats.kills], ['HEADSHOTS', stats.headshots], ['ACCURACY', r.acc + '%'], ['TIME', m + ':' + sc], ['DAMAGE TAKEN', Math.round(stats.damage)],
-    ['BEST STREAK', stats.bestStreak], ['BARREL KILLS', stats.barrelKills], ['GRENADE KILLS', stats.nadeKills], ['OBJECTIVES', stats.objectives + '/' + (MISSION.objectives.length)], ['RESPAWNS', stats.respawns]];
+    ['BEST STREAK', stats.bestStreak], ['BARREL KILLS', stats.barrelKills], ['GRENADE KILLS', stats.nadeKills], RUN ? ['STAGES CLEARED', RUN.stage + (win ? 1 : 0) + '/' + RUN.stages] : ['OBJECTIVES', stats.objectives + '/' + (MISSION.objectives.length)], ['RESPAWNS', stats.respawns]];
   left.forEach(([k, v], i) => row(16, 48 + i * 11, k, v));
   const R = r.rows, sgn = v => (v < 0 ? '-' : '+') + Math.abs(v);
   const right = [['KILLS AND OBJECTIVES', R.base], ['ACCURACY BONUS', sgn(R.accuracy)], ['TIME BONUS', sgn(R.time)], ['DAMAGE PENALTY', sgn(R.damage)]];
   right.forEach(([k, v], i) => row(236, 48 + i * 11, k, v));
   c.fillStyle = '#3a3e46'; c.fillRect(236, 94, 200, 1);
   row(236, 99, 'TOTAL', r.total, '#f0d060'); text(c, r.difficulty + ' DIFFICULTY', 236, 112, '#7e786a');
-  row(236, 126, 'BEST SCORE', Math.max(F.bestScore, r.total)); if (r.newBest) text(c, 'NEW BEST', 236, 138, '#b8d070');
+  if (r.run && r.run.mode === 'daily') { row(236, 126, 'DAILY BEST', r.dailyBest); if (r.dailyNew) text(c, 'NEW BEST', 236, 138, '#b8d070'); }
+  else if (r.run) row(236, 126, 'BEST STAGE', (F.opBest || 0) + '/' + r.run.stages);
+  else { row(236, 126, 'BEST SCORE', Math.max(F.bestScore, r.total)); if (r.newBest) text(c, 'NEW BEST', 236, 138, '#b8d070'); }
   row(236, 150, 'CAREER KILLS', F.kills, '#9a927c');
   if (r.unlocked && r.unlocked.length) {
     text(c, 'UNLOCKED', 16, 166, '#f0d060'); text(c, r.unlocked.slice(0, 4).join('   '), 70, 166, '#e8e0c8');
@@ -1067,7 +1079,7 @@ function drawEnd() {
     uiBtn(174, by, 130, 22, 'RESTART', restartMission);
     uiBtn(312, by, 150, 22, 'LOADOUT', () => { commitIfNeeded(false); uiOpen('loadout'); });
   } else {
-    uiBtn(16, by, 220, 22, win ? 'PLAY AGAIN' : 'REDEPLOY', endPrimary, { on: true });
+    uiBtn(16, by, 220, 22, RUN ? (RUN.mode === 'daily' ? 'TRY AGAIN' : 'NEW OPERATION') : (win ? 'PLAY AGAIN' : 'REDEPLOY'), endPrimary, { on: true });
     uiBtn(244, by, 220, 22, 'LOADOUT', () => { commitIfNeeded(win); uiOpen('loadout'); });
   }
   if (!TOUCH) text(c, can ? 'ENTER RESPAWN   R RESTART   TAB LOADOUT' : 'ENTER ' + (win ? 'PLAY AGAIN' : 'REDEPLOY') + '   TAB LOADOUT', 16, 222, '#7e786a');

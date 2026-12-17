@@ -150,7 +150,7 @@ const BOSS = {
 };
 
 // ------------------------------------------------------ mission / scoring ---
-const MISSION = {
+const MISSION_CLASSIC = {
   name: 'OPERATION DUSKFALL',
   objectives: [
     { id: 'road',   type: 'reach',  x: 900,  text: 'ADVANCE TO THE ROAD',          score: 300 },
@@ -184,7 +184,8 @@ const UNLOCK = {                                  // total career kills needed; 
 };
 
 // -------------------------------------------------------- settings / keys ---
-const SETTINGS_DEFAULT = { volume: 1, shake: 1, reticle: true, hints: true, slowmo: true, difficulty: 'normal', weather: 'auto' };
+let MISSION = MISSION_CLASSIC;                  // swapped for a generated mission in operation and daily modes
+const SETTINGS_DEFAULT = { mode: 'classic', volume: 1, shake: 1, reticle: true, hints: true, slowmo: true, difficulty: 'normal', weather: 'auto' };
 const DEFAULT_BIND = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], jump: ['Space', 'KeyW', 'ArrowUp'],
   crouch: ['KeyS', 'ArrowDown'], prone: ['KeyC', 'ControlLeft', 'KeyZ'], sprint: ['ShiftLeft', 'ShiftRight'],
@@ -212,4 +213,76 @@ const HINTS = [
   ['gate',    'OBJECTIVE ZONE. COMPLETE IT TO OPEN THE ROAD'],
   ['boss',    'THE COMMANDER TELEGRAPHS HIS BIG ATTACKS. WATCH FOR THE WARNING'],
   ['pickup',  'WALK OVER DROPS TO COLLECT THEM'],
+  ['target',  'RED MARKERS ARE TARGETS. SHOOT THEM OR BLOW THEM UP'],
 ];
+
+// ============================================ operation / daily modes ========
+const MODES = {
+  order: ['classic', 'operation', 'daily'],
+  names: { classic: 'CLASSIC', operation: 'OPERATION', daily: 'DAILY' },
+  desc: {
+    classic: 'THE HAND BUILT MISSION, DUSKFALL',
+    operation: 'A RANDOM RUN OF LINKED STAGES. HEALTH AND AMMO CARRY OVER, PICK AN UPGRADE AFTER EACH STAGE, DIE AND THE RUN ENDS',
+    daily: 'ONE GENERATED MISSION WITH A BOSS. EVERYONE GETS THE SAME LAYOUT TODAY. TRY TO BEAT YOUR BEST SCORE',
+  },
+};
+const OPERATION = {
+  stages: 4,                              // length of a run; the last stage ends at the commander
+  dailyStage: 2,                          // difficulty tier of the daily mission (0 is the first stage of a run)
+  hpPerStage: 0.14, dmgPerStage: 0.08, bossPerStage: 0.1,   // enemy scaling per stage
+  healBetween: 0.45, ammoBetween: 0.5,    // share of max health and of ammo cap restored between stages
+  nadesBetween: 1, mutDelay: 2.8, dailyKeep: 14, extractColor: '#7affc0',
+  stageBonus: 600,                        // score per cleared stage, times the stage number
+  perkChoices: 3,
+  gradeScale: 0.85, parScale: 0.85,       // grade thresholds and par time per stage, relative to the single mission
+  segments: [3, 3, 4, 4],                 // objective segments by stage index
+  entry: [620, 900], corridorEnd: 3800, extractX: 3940, boundJitter: 120,
+  segWeights: { clear: 5, defend: 2, destroy: 3 },
+  objText: {
+    reach: ['ADVANCE TO THE ROAD', 'MOVE UP TO THE LINE', 'PUSH INTO THE VILLAGE', 'CROSS THE BRIDGE'],
+    clear: ['CLEAR THE ROADBLOCK', 'SECURE THE RUINS', 'CLEAR THE CHECKPOINT', 'TAKE THE COMPOUND', 'CLEAR THE STREET'],
+    defend: ['HOLD THE RADIO POST', 'DEFEND THE BEACON', 'HOLD THE RELAY'],
+    destroy: ['DESTROY THE SUPPLY CACHES', 'BLOW THE AMMO STORES', 'SABOTAGE THE DEPOT'],
+    extract: 'REACH THE EXTRACTION POINT', arena: 'REACH THE COMMAND POST',
+  },
+  score: { reach: 300, clear: 500, defend: 800, destroy: 650 },
+  defend: { r: 90, secs: 20, perStage: 2.5, every: 5.5, maxAlive: 6 },
+  targets: { count: [3, 4], hp: 45, score: 120, label: 'TARGET DESTROYED', color: '#e05040', bob: 2, barrelBesideChance: 0.5 },
+  density: { base: 4, perStage: 1.1, perPx: 0.0055, intro: [1, 2], weights: { clear: 1, defend: 0.6, destroy: 0.9 }, crouch: 0.35, gap: 56 },
+  enemyWeights: [                         // [type, first stage, weight at first stage, extra weight per stage]
+    ['rifle', 0, 6, 0], ['rusher', 0, 1.2, 0.8], ['armor', 1, 1.2, 0.8], ['sniper', 1, 0.8, 0.25],
+  ],
+  maxSnipers: 1,                          // per segment, plus any mutator bonus
+  waveTypes: [['rifle', 'rifle', 'rusher'], ['rifle', 'rusher', 'flanker'], ['rifle', 'rusher', 'flanker', 'armor']],
+  flankers: { base: 1, perStage: 1, max: 4, rusherFrom: 2, rusherChance: 0.4 },
+  layout: { start: 160, gap: [70, 170], stackChance: 0.14, barrelChance: 0.2, pad: 10, arenaProps: [['sandbags', 4080], ['crate', 4150], ['barrel', 4230]],
+    weights: [['crate', 4], ['sandbags', 3], ['barrel', 1.5], ['barrier', 2], ['hedgehog', 1.2], ['wire', 1.2]] },
+  mutatorFrom: 1,                         // first stage index that gets a mutator
+  mutators: [
+    { id: 'ambush',  n: 'AMBUSH',      d: 'EXTRA FLANKERS BEHIND YOU', flankers: 3 },
+    { id: 'iron',    n: 'IRON LINE',   d: 'MANY MORE ARMORED SOLDIERS', armor: 3 },
+    { id: 'alley',   n: 'SNIPER ALLEY', d: 'EXTRA SNIPERS IN EVERY ZONE', snipers: 2 },
+    { id: 'keg',     n: 'POWDER KEG',  d: 'EXPLOSIVE BARRELS EVERYWHERE', barrels: 2.5 },
+    { id: 'fog',     n: 'FOG BANK',    d: 'THICK FOG, SHORT SIGHT LINES', weather: 'fog' },
+    { id: 'black',   n: 'BLACKOUT',    d: 'NIGHT FIGHTING, USE YOUR LIGHT', weather: 'night' },
+    { id: 'storm',   n: 'DOWNPOUR',    d: 'HEAVY RAIN, SLICK GROUND', weather: 'rain' },
+    { id: 'supply',  n: 'SUPPLY RUN',  d: 'FEWER ENEMIES, MORE DROPS', enemies: 0.8, drops: 1.7 },
+  ],
+  words: {
+    adj: ['IRON', 'CRIMSON', 'SILENT', 'BROKEN', 'HOLLOW', 'PALE', 'BLACK', 'GREY', 'COLD', 'RUSTED', 'SCARLET', 'LONELY'],
+    noun: ['VIPER', 'HAMMER', 'LANTERN', 'WIDOW', 'COMPASS', 'HARVEST', 'TIDE', 'ANVIL', 'FALCON', 'ORCHARD', 'DAGGER', 'MERIDIAN'],
+  },
+  names: { operation: 'OP ', daily: 'DAILY ' },
+};
+const PERKS = {                           // per = effect per stack
+  vitality:  { n: 'VITALITY',    d: '+20% MAX HEALTH',                         per: 0.2,  max: 3 },
+  firepower: { n: 'HARD HITTER', d: '+15% BULLET DAMAGE',                      per: 0.15, max: 3 },
+  quick:     { n: 'QUICK HANDS', d: '-20% RELOAD TIME',                        per: 0.2,  max: 2 },
+  steady:    { n: 'STEADY AIM',  d: '-20% RECOIL BUILD-UP',                    per: 0.2,  max: 2 },
+  sprint:    { n: 'LIGHT FEET',  d: '+8% MOVE SPEED',                          per: 0.08, max: 3 },
+  bandolier: { n: 'BANDOLIER',   d: '+2 GRENADES AND A HIGHER CARRY CAP',      per: 2,    max: 2 },
+  plating:   { n: 'PLATING',     d: 'START EACH STAGE WITH +25 ARMOR',         per: 25,   max: 2 },
+  second:    { n: 'SECOND WIND', d: '+1 RESPAWN FOR THE REST OF THE RUN',      per: 1,    max: 2 },
+  medic:     { n: 'FIELD MEDIC', d: 'HEAL MORE BETWEEN STAGES, REGEN SOONER',  per: 0.15, max: 2 },
+  scav:      { n: 'SCAVENGER',   d: 'AMMO DROPS GIVE +50%',                    per: 0.5,  max: 2 },
+};
