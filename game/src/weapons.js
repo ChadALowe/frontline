@@ -103,6 +103,11 @@ const GRENADE = {
     coverScale: 0.35,       // damage that gets through a crate or barricade
     originLift: 4,          // blast origin sits this far above the surface
   },
+  bossFuse: 1.25,           // fuse on grenades the boss throws
+  marker: {                 // warning ring drawn where an enemy grenade will explode
+    color: [255, 80, 48], squash: 0.16, step: 2,   // ring is dashed, one pixel every N
+    fillAlpha: 0.22, ringAlpha: 0.9, blinkFuse: 0.4, blinkRate: 14,
+  },
   preview: { dots: 3, maxTime: 1.6, step: 1 / 60 },   // arc dots every N sim steps
 };
 const GRENADES = [{ n: 'FRAG x3', c: 3 }, { n: 'FRAG x5', c: 5, ms: 0.97 }, { n: 'NONE (+MAG)', c: 0 }];

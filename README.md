@@ -30,7 +30,7 @@ On iPhone, use *Share > Add to Home Screen* for true fullscreen.
 
 Choose a **primary** and **secondary** from 12 weapons before every mission, plus armor (light / standard / heavy) and grenades.
 
-**Grenades:** the grenade leaves your hand a split second after you release the key. The blast is measured in 2D (jumping clear of it works), crates and barricades absorb most of it, and your own grenade can hurt you at half strength. All tuning lives in the `GRENADE` block in `game/src/weapons.js`.
+**Grenades:** the boss's grenades show a red ring on the ground where they will go off, filling in as the fuse burns. the grenade leaves your hand a split second after you release the key. The blast is measured in 2D (jumping clear of it works), crates and barricades absorb most of it, and your own grenade can hurt you at half strength. All tuning lives in the `GRENADE` block in `game/src/weapons.js`.
 Every weapon takes attachments, and each one changes both the stats and how the gun looks on the soldier:
 
 | Slot | Options |

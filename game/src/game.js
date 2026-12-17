@@ -859,7 +859,8 @@ function updateBoss(dt) {
       b.thrown++; b.t = 0.6;
       const tx = p.x + rand(-20, 20), fx = b.x + b.face * 10, fy = b.y - 56;
       const tt = 0.95, vx = (tx - fx) / tt, vy = (GY - fy - 0.5 * 700 * tt * tt) / tt;
-      grenades.push({ x: fx, y: fy, vx, vy, fuse: 1.25, rot: 0 });
+      const gr = { x: fx, y: fy, vx, vy, fuse: GRENADE.bossFuse, rot: 0, owner: 'b' };
+      gr.land = predictBlast(gr); gr.fuse0 = gr.fuse; grenades.push(gr);
     } else if (b.t <= 0) { b.st = 'walk'; b.t = 1.2; }
   }
   b.vx += clamp(tv - b.vx, -120 * dt, 120 * dt);
@@ -921,6 +922,25 @@ function updateGrenades(dt) {
     if (g.fuse <= 0) { g.dead = true; if (g.owner === 'p') explode(g.x, g.y + 2, GRENADE.blast.player.radius, GRENADE.blast.player.damage, 'player'); else explode(g.x, GY, GRENADE.blast.boss.radius, GRENADE.blast.boss.damage); }
   }
   grenades = grenades.filter(g => !g.dead);
+}
+function predictBlast(g) {                               // where a grenade will be when its fuse runs out (same physics as the real one)
+  const c = { x: g.x, y: g.y, vx: g.vx, vy: g.vy, fuse: g.fuse, rot: 0 };
+  for (let n = 0; c.fuse > 0 && n < 600; n++) stepGrenade(c, GRENADE.preview.step);
+  return c.x;
+}
+function drawBlastMarker(g) {                             // dashed ground ring at the blast radius, filling in as the fuse burns
+  const M = GRENADE.marker, R = GRENADE.blast.boss.radius, rx = Math.round(R), ry = Math.round(R * M.squash);
+  const cx = Math.floor(g.land) - camI, cy = GY - 1, k = 1 - Math.max(0, g.fuse) / g.fuse0;
+  const blink = g.fuse < M.blinkFuse && Math.floor(g.fuse * M.blinkRate) % 2 === 0;
+  const [r, gg, b] = M.color, col = a => `rgba(${r},${gg},${b},${a})`;
+  if (cx + rx < 0 || cx - rx > VW) return;
+  ctx.fillStyle = col(M.fillAlpha * (blink ? 2 : 1));
+  const fr = Math.max(1, Math.round(rx * k)), fy = Math.max(1, Math.round(ry * k));
+  for (let y = -fy; y <= fy; y++) { const w = Math.round(fr * Math.sqrt(1 - (y * y) / (fy * fy))); ctx.fillRect(cx - w, cy + y, w * 2 + 1, 1); }
+  ctx.fillStyle = col(blink ? 1 : M.ringAlpha);
+  const steps = Math.round(2 * Math.PI * rx / M.step);
+  for (let i = 0; i < steps; i += 2) { const a = i / steps * Math.PI * 2; ctx.fillRect(Math.round(cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry), 1, 1); }
+  ctx.fillRect(cx, cy - 1, 1, 3); ctx.fillRect(cx - 1, cy, 3, 1);
 }
 function nadePreview() {                                  // dotted arc up to the first landing
   const g = makeNade(player.nadeAim), pts = [], P = GRENADE.preview;
@@ -1077,6 +1097,7 @@ function drawWorld() {
     if (p.gst.laser && !p.dead && state === 'play') drawLaser();
     if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
   }
+  for (const g of grenades) if (g.land !== undefined) drawBlastMarker(g);
   // grenade aim arc + charge meter
   if (player.nadeAim !== null && !player.dead) {
     const pv = nadePreview(), pc = player.nadeAim;
