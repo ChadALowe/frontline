@@ -495,6 +495,12 @@ function updateEnemy(e, dt) {
 }
 function killEnemy(e, dir, how = {}) {
   e.dead = true; e.deathT = 0; e.reload = null; e.trans = null; e.snipe = null; e.face = -dir || e.face; stats.kills++;
+  e.deathAnim = (how.head || how.nade || how.barrel || Math.random() < 0.5) ? 'death' : 'death2';   // fall back, or crumple forward
+  if (how.head) {                                             // helmet pops off, spray from the head
+    const hy = e.y - 27;
+    for (let i = 0; i < 7; i++) parts.push({ kind: 'px', x: e.x + e.face * 2, y: hy + rand(-2, 2), vx: (dir || 1) * rand(25, 95) + rand(-15, 15), vy: rand(-150, -50), g: 420, life: rand(0.5, 0.9), col: i < 4 ? '#3f4a2c' : '#5a6a3c', stick: true });
+    blood(e.x, hy, dir || 1);
+  }
   onKill(e, how);
   dropLoot(e, dir);
   if (!how.nade && !how.barrel) hitStop(how.head ? HANDLING.hitStop.head : HANDLING.hitStop.kill);

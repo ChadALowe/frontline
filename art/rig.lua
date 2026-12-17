@@ -550,6 +550,103 @@ add("fire", 3, 35, fireAnim(STAND))
 add("firecrouch", 3, 35, fireAnim(CROUCH))
 add("fireprone", 3, 35, fireAnim(PRONE))
 
+-- ----------------------------------------------------- keyed pose helper --
+local function keyed(keys, t)
+  for i = 1, #keys - 1 do
+    local a, b = keys[i], keys[i + 1]
+    if t >= a[1] and t <= b[1] then return mix(a[2], b[2], smooth((t - a[1]) / math.max(1e-6, b[1] - a[1]))) end
+  end
+  return copy(keys[#keys][2])
+end
+
+-- hand path along weapon-local / torso waypoints. kinds: grip, rifle(lx,ly), front(dx,dy rel. fore-grip), torso(fwd,down)
+local function wayPath(P, t, way)
+  P.handPath = function(W, cx, cy, ux, uy, vx, vy)
+    local function pos(w)
+      if w[2] == "grip" then return W(WEAP.front[1], WEAP.front[2])
+      elseif w[2] == "front" then return W(WEAP.front[1] + w[3], WEAP.front[2] + w[4])
+      elseif w[2] == "rifle" then return W(w[3], w[4])
+      else return cx + vx * w[3] - ux * w[4], cy + vy * w[3] - uy * w[4] end
+    end
+    for i = 1, #way - 1 do
+      local a, b = way[i], way[i + 1]
+      if t >= a[1] and t < b[1] then
+        local s = smooth((t - a[1]) / (b[1] - a[1]))
+        local ax, ay = pos(a); local bx, by = pos(b)
+        local arc = sin(pi * s) * 0.8
+        return lerp(ax, bx, s) + arc * 0.3, lerp(ay, by, s) + arc
+      end
+    end
+    return W(WEAP.front[1], WEAP.front[2])
+  end
+  return P
+end
+
+-- grenade throw: draw-back, overhand, follow-through. The wind-up pose is also held while the key charges.
+-- (game: frame 0.30 = held while charging, grenade leaves the hand at 0.57)
+local function throwAnim(BASE, amp, lean)
+  local gun = { rx = BASE.rx - 2.5, ry = BASE.ry + 2.6, ra = BASE.ra + 0.75 * (lean > 0.5 and 0.4 or 1) }
+  local function K(dl, nx, ny, hy, ha) return copy(BASE, { lean = BASE.lean + dl * amp, nhw = 1, nhx = nx, nhy = ny, fhw = 0,
+    rx = gun.rx, ry = gun.ry, ra = gun.ra, hy = BASE.hy + hy, ha = BASE.ha + ha * amp }) end
+  local keys = {
+    { 0.00, K(0.00, 3.5, 3.0, 0, 0) },
+    { 0.30, K(-0.2, -7.5, -9.0, 0.1, -0.14) },
+    { 0.57, K(0.32, 11.5, -9.5, -0.2, 0.2) },
+    { 0.78, K(0.38, 8.0, 3.5, -0.1, 0.2) },
+    { 1.00, K(0.00, 3.5, 3.0, 0, 0) },
+  }
+  return function(t) local P = keyed(keys, t); P.mag = "in"; return P end
+end
+add("throw", 12, 62, throwAnim(STAND, 1.0, 0))
+add("throwcrouch", 12, 62, throwAnim(CROUCH, 0.6, 0))
+add("throwprone", 12, 62, throwAnim(PRONE, 0.3, 1))
+
+-- pump-action rack (hand slides the fore-end back then forward)
+local function pumpAnim(BASE)
+  return function(t)
+    local P = copy(BASE)
+    local k = (t < 0.4) and smooth(t / 0.4) or (t < 0.52 and 1 or 1 - smooth((t - 0.52) / 0.48))
+    P.rx = BASE.rx - 0.7 * (t > 0.55 and sin(pi * clamp((t - 0.55) / 0.3, 0, 1)) or 0)
+    P.ra = BASE.ra - 0.06 * k
+    return wayPath(P, t, { { 0, "front", 0, 0 }, { 0.4, "front", -5.0, 0 }, { 0.52, "front", -5.0, 0 }, { 0.99, "front", 0, 0 }, { 1.01, "front", 0, 0 } })
+  end
+end
+add("pump", 10, 40, pumpAnim(STAND))
+add("pumpcrouch", 10, 40, pumpAnim(CROUCH))
+add("pumpprone", 10, 40, pumpAnim(PRONE))
+
+-- bolt-action cycle (support hand reaches back to the bolt handle, lifts, pulls, pushes, drops)
+local function boltAnim(BASE)
+  return function(t)
+    local P = copy(BASE)
+    local k = smooth(t / 0.15) * (1 - smooth((t - 0.88) / 0.1))
+    P.ra = BASE.ra - 0.05 * k; P.rx = BASE.rx - 0.6 * k
+    return wayPath(P, t, {
+      { 0.00, "grip" }, { 0.16, "rifle", -0.5, -2.2 }, { 0.28, "rifle", -0.5, -4.4 },
+      { 0.50, "rifle", -4.2, -4.2 }, { 0.62, "rifle", -4.2, -4.2 }, { 0.78, "rifle", 0.2, -4.2 },
+      { 0.88, "rifle", 0.2, -2.2 }, { 0.99, "grip" }, { 1.01, "grip" } })
+  end
+end
+add("bolt", 12, 50, boltAnim(STAND))
+add("boltcrouch", 12, 50, boltAnim(CROUCH))
+add("boltprone", 12, 50, boltAnim(PRONE))
+
+-- loading one shell into a tube magazine (the game loops this once per shell)
+local function shellAnim(BASE)
+  return function(t)
+    local P = copy(BASE)
+    local up = smooth(t / 0.2) * (1 - smooth((t - 0.85) / 0.15))
+    P.rx = BASE.rx - 1.0 * up; P.ry = BASE.ry + 1.4 * up; P.ra = BASE.ra - 0.55 * up
+    P.mag = (t > 0.18 and t < 0.66) and "shell" or "in"
+    return wayPath(P, t, {
+      { 0.00, "torso", 6.8, 9.5 }, { 0.20, "torso", 6.8, 9.5 }, { 0.62, "rifle", 3.2, 3.4 },
+      { 0.74, "rifle", 3.2, 3.4 }, { 0.98, "torso", 6.8, 9.5 }, { 1.01, "torso", 6.8, 9.5 } })
+  end
+end
+add("shell", 10, 45, shellAnim(STAND))
+add("shellcrouch", 10, 45, shellAnim(CROUCH))
+add("shellprone", 10, 45, shellAnim(PRONE))
+
 -- airborne: frame index picked by vertical speed in game (0 = rising fast, 7 = falling)
 local AIR_RISE = copy(STAND, { py = 36.0, lean = 0.12, nax = 51.0, nay = 51.5, nfa = -0.25, fax = 40.5, fay = 57.0, ffa = 0.7 })
 local AIR_APEX = copy(STAND, { py = 36.0, lean = 0.1, nax = 50.5, nay = 53.0, nfa = 0.1, fax = 44.0, fay = 54.5, ffa = 0.45 })
@@ -583,6 +680,21 @@ add("death", 18, 55, function(t)
   local s = (t - 0.72) / 0.28
   local bounce = sin(pi * clamp(s * 1.6, 0, 1)) * 1.2
   local P = mix(D3, D4, smooth(s)); P.py = P.py - bounce; return P
+end, { hold = true })
+
+
+-- death (variant): legs buckle, sink to the knees, fall forward onto the face
+local F1 = copy(STAND, { px = 47, py = 40.5, lean = 0.42, hx = 3.4, hy = -4.8, ha = 0.3, rx = 8, ry = 3, ra = 0.5,
+  dropw = 0.2, dropx = 58, dropy = 50, dropa = 0.4 })
+local F2 = copy(KNEEL, { px = 46.5, py = 51, lean = 1.0, hx = 4.4, hy = -4.4, ha = 0.55, nhw = 1, nhx = 5, nhy = 6, fhw = 1, fhx = 3, fhy = 6,
+  dropw = 0.7, dropx = 61, dropy = 57.5, dropa = 0.1 })
+local F3 = copy(PRONE, { px = 33.5, py = 56.8, lean = 1.52, hx = 5.2, hy = -4.8, ha = 0.45, nhw = 1, nhx = 10, nhy = 3, fhw = 1, fhx = 8, fhy = 2,
+  dropw = 1, dropx = 65, dropy = 59.6, dropa = 0.1 })
+add("death2", 18, 58, function(t)
+  if t < 0.2 then return mix(STAND, F1, smooth(t / 0.2)) end
+  if t < 0.5 then return mix(F1, F2, smooth((t - 0.2) / 0.3)) end
+  local s = (t - 0.5) / 0.5
+  local P = mix(F2, F3, s ^ 1.5); P.py = P.py - sin(pi * clamp(s * 1.5, 0, 1)) * 0.8; return P
 end, { hold = true })
 
 -- ============================================================ GENERATE ===
@@ -671,7 +783,7 @@ if which == "all" or which == "player" then
 end
 if which == "all" or which == "enemy" then
   generate("enemy", PAL.enemy, { fw = 96, fh = 64, ax = 48, gy = 62, k = 1, rm = 1,
-    only = { idle = 1, walk = 1, crouch = 1, stand2crouch = 1, reload = 1, reloadcrouch = 1, fire = 1, firecrouch = 1, death = 1 } })
+    only = { idle = 1, walk = 1, crouch = 1, stand2crouch = 1, reload = 1, reloadcrouch = 1, fire = 1, firecrouch = 1, death = 1, death2 = 1 } })
 end
 if which == "all" or which == "boss" then
   generate("boss", PAL.boss, { fw = 128, fh = 88, ax = 62, gy = 86, k = 1.32, rm = 1.22, weapon = "minigun",

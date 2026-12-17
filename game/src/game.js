@@ -182,6 +182,7 @@ const SFX = {
   },
   sup() { sNoise({ freq: 700, gain: 0.22, decay: 0.03, dur: 0.14 }); sTone({ freq: 110, slide: 55, gain: 0.18, decay: 0.04, dur: 0.1 }); sNoise({ type: 'highpass', freq: 4000, gain: 0.05, decay: 0.01, dur: 0.04 }); },
   pump() { sNoise({ type: 'bandpass', freq: 900, gain: 0.3, decay: 0.03, delay: 0.18, dur: 0.1 }); sNoise({ type: 'bandpass', freq: 1500, gain: 0.3, decay: 0.03, delay: 0.3, dur: 0.1 }); },
+  shellin() { sNoise({ type: 'bandpass', freq: 1900, gain: 0.2, decay: 0.02, dur: 0.05 }); sTone({ freq: 700, wave: 'square', gain: 0.03, decay: 0.03, dur: 0.06 }); },
   clink() { sTone({ freq: rand(3600, 4800), wave: 'triangle', gain: 0.025, decay: 0.03, dur: 0.08 }); },
   step(v = 1) { sNoise({ type: 'bandpass', freq: rand(250, 400), q: 1.2, gain: 0.09 * v, decay: 0.025, dur: 0.1 }); },
   click() { sNoise({ type: 'highpass', freq: 3000, gain: 0.18, decay: 0.012, dur: 0.05 }); },
@@ -296,6 +297,7 @@ let LEVEL = LEVEL_CLASSIC;                  // swapped for a generated level in 
 
 // =================================================================== STATE ==
 let state = 'title', time = 0, camX = 0, camLook = 0, camLock = 0, shake = 0, hurtFlash = 0;
+let expFlash = 0;
 let player, enemies, bullets, parts, lights, pickups, grenades, boss, stats, msgT, endT;
 
 function enemyGun(x, poolOverride) {
@@ -317,7 +319,7 @@ function saveSlot(p) { const g = p.guns[p.cur]; g.mag = p.mag; g.reserve = p.res
 function swapGun() {
   const p = player;
   if (p.dead || p.trans || state !== 'play') return;
-  saveSlot(p); p.reload = null; loadSlot(p, 1 - p.cur); p.swapT = 0.4; p.fireCd = 0.4; SFX.bolt();
+  saveSlot(p); p.reload = null; p.rack = null; loadSlot(p, 1 - p.cur); p.swapT = 0.4; p.fireCd = 0.4; SFX.bolt();
   parts.push({ kind: 'label', x: p.x, y: p.y - 62, txt: p.gst.name, life: 1.0 });
 }
 function applyLoadout() {                                 // from the in-mission gear screen
@@ -347,6 +349,8 @@ function throwNade(c) {                                  // release key: start t
   if (!canThrowNade()) return;
   p.nades--; p.throwT = GRENADE.releaseDelay + GRENADE.cooldown; p.reload = null; SFX.click();
   p.nadeWind = { c, t: GRENADE.releaseDelay };
+  const total = (GRENADE.releaseDelay + GRENADE.cooldown) / (1 - THROW_WIND);
+  p.throwAnim = { name: 'throw' + stanceSuf(p), t: THROW_WIND * total, dur: total };
 }
 function updateNadeCharge(dt) {                           // hold to charge, release to throw
   const p = player, down = act('nade');
@@ -391,16 +395,21 @@ function charXform(c, m, x, y, face) {          // after this, character-frame p
   else c.translate(x - m.ax, y - m.gy);
 }
 // gun = weapon cfg {id, att} (player / enemies) or {mini: spinFrame} (boss minigun)
-let heldKick = 0;                                         // set around the player's draw call only
+let heldKick = 0, heldTilt = 0, heldDy = 0;                                         // set around the player's draw call only
 function drawHeldGun(c, key, f, gun) {
   const W = META.weapons;
   c.save(); c.translate(Math.round(f.wx), Math.round(f.wy)); c.rotate(f.wa);
+  if (heldTilt) c.rotate(heldTilt);                                       // muzzle climb / swap dip
+  if (heldDy) c.translate(0, Math.round(heldDy));
   if (heldKick > 0) c.translate(-Math.round(heldKick), 0);                // recoil pulls the weapon back along its barrel
   if (gun.mini !== undefined) {
     const it = W.items['w_minigun_' + (gun.mini % 3)], mp = W.minigun;
     c.drawImage(IMG.wa, it.x, it.y, it.w, it.h, -mp.px, -mp.py, it.w, it.h);
-  } else c.drawImage(gunCanvas(gun, f.mag), -GC_PX, -GC_PY);
+  } else c.drawImage(gunCanvas(gun, f.mag === 'shell' || f.mag === 'nade' ? 'in' : f.mag), -GC_PX, -GC_PY);
   c.restore();
+  if (f.mag === 'shell') {                              // shell being fed into the tube
+    c.fillStyle = '#8a2a1c'; c.fillRect(Math.round(f.hx) - 1, Math.round(f.hy) - 1, 3, 2); c.fillStyle = '#c9a24a'; c.fillRect(Math.round(f.hx) + 1, Math.round(f.hy) - 1, 1, 2);
+  }
   if (f.mag === 'hand' && gun.id) {                     // magazine being pulled / seated by the near hand
     const mn = magSpriteName(gun.id, gun.att.mag), mi = W.mags[mn], it = W.items[mn];
     c.save(); c.translate(Math.round(f.hx), Math.round(f.hy)); c.rotate(f.wa + 0.15);
@@ -460,7 +469,7 @@ function flashAt(x, y, dir, big, sc = 1) {
   const small = sc < 0.6;
   parts.push({ kind: 'muzzle', x, y, dir, f: (Math.random() * 4) | 0, life: big ? 0.05 : 0.04, sc: small ? 0.5 : 1 });
   const ML = HANDLING.muzzleLight, lf = 0.06 * ML.life;
-  lights.push({ x: x + dir * 6, y, r: (big || sc > 1.2 ? 46 : 34) * (small ? 0.65 : 1) * ML.radius, life: lf, max: lf, col: '#ffb060' });
+  lights.push({ x: x + dir * 6, y, r: (big || sc > 1.2 ? 46 : 34) * (small ? 0.65 : 1) * ML.radius, life: lf, max: lf, col: '#ffb060', cone: dir, gy: supportY(x, 0, y) });
 }
 function segHitsBox(x0, y0, x1, y1, b) {                  // does the segment pass through a solid box?
   let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
@@ -481,12 +490,14 @@ function blastFactor(x, y, box, R) {                      // 0..1: distance fall
 }
 function explode(x, y, dmgR = 52, dmg = 45, src = 'boss') {   // src: 'player' (your grenade), 'world' (barrels), 'boss' (enemy grenades)
   addFx('explosion', x - 32, y - 50, 64, 10, 60);
-  lights.push({ x, y: y - 14, r: 110, life: 0.35, max: 0.35, col: '#ff9040' });
+  lights.push({ x, y: y - 14, r: 110, life: 0.5, max: 0.5, col: '#ff9040', gy: GY });
+  lights.push({ x, y: y - 6, r: 56, life: 1.7, max: 1.7, col: '#ff6a24', gy: GY });   // embers keep glowing after the blast
   for (let i = 0; i < 14; i++) parts.push({ kind: 'px', x, y: y - 4, vx: rand(-160, 160), vy: rand(-260, -60), g: 500, life: rand(0.5, 1.2), col: Math.random() < 0.5 ? '#3a2d1f' : '#1a1410', stick: true });
   for (let i = 0; i < 4; i++) dust(x + rand(-20, 20), y, true);
   const pc = playerBox(), dist = Math.hypot((pc.x0 + pc.x1) / 2 - x, (pc.y0 + pc.y1) / 2 - y), FX = GRENADE.fx;
   const sk = dist < FX.shake.nearRange ? lerp(FX.shake.near, FX.shake.far, dist / FX.shake.nearRange) : FX.shake.far * clamp(1 - dist / FX.shake.range, FX.shake.floor, 1);
   shake = Math.max(shake, sk); SFX.boom(dist);
+  expFlash = Math.max(expFlash, clamp(1 - dist / 260, 0, 1));
   if (dist < FX.ring.range && !player.dead) SFX.ring(1 - dist / FX.ring.range);
   if (dmgR <= 0) return;
   const BL = GRENADE.blast, oy = y - BL.originLift, k0 = stats.kills;
@@ -547,9 +558,20 @@ function goStance(target) {
   }[s + '>' + target];
   if (T) { startTrans(T); SFX.step(1.4); }
 }
+const TUBE = { m870: 1 };                                 // tube-fed: loaded one shell at a time
+const RACK = { m870: 'pump', m24: 'bolt', m82: 'bolt' };  // action cycled after every shot
+const THROW_REL = 0.57, THROW_WIND = 0.30;                // fraction of the throw clip: grenade leaves the hand / held while charging
+const stanceSuf = p => p.stance === 'crouch' ? 'crouch' : p.stance === 'prone' ? 'prone' : '';
 function startReload() {
   const p = player;
   if (p.reload || p.trans || p.mag >= p.gst.mag || p.reserve <= 0 || !p.ground) return;
+  p.rack = null;
+  if (TUBE[p.gst.id]) {
+    const nm = 'shell' + stanceSuf(p), a = anim(META.player, nm), per = a.n * a.ms / 1000 * p.gst.rl * (1 - perkVal('quick'));
+    const n = Math.min(p.gst.mag - p.mag, p.reserve);
+    p.reload = { kind: 'shell', name: nm, t: 0, per, n, done: 0, dur: per * n + 0.4, ev: {} };
+    return;
+  }
   const name = p.stance === 'crouch' ? 'reloadcrouch' : p.stance === 'prone' ? 'reloadprone' : 'reload';
   const a = anim(META.player, name);
   p.reload = { name, t: 0, dur: a.n * a.ms / 1000 * p.gst.rl * (1 - perkVal('quick')), ev: {} };
@@ -585,6 +607,7 @@ function updatePlayer(dt) {
   p.swapT -= dt; p.throwT -= dt;
   if (actHit('swap')) swapGun();
   updateNadeCharge(dt);
+  if (p.throwAnim && ((p.throwAnim.t += dt) >= p.throwAnim.dur)) p.throwAnim = null;
   // stance input
   if (actHit('crouch')) { if (!trySlide()) goStance(p.stance === 'crouch' ? 'stand' : 'crouch'); }
   if (actHit('prone')) goStance(p.stance === 'prone' ? 'crouch' : 'prone');
@@ -604,7 +627,20 @@ function updatePlayer(dt) {
     if (p.trans.t >= p.trans.dur) { p.stance = p.trans.to; p.trans = null; if (p.tq.length) startTrans(p.tq); }
   }
   // reload progress + timed sounds / magazine drop
-  if (p.reload) {
+  if (p.rack) {                                           // pump / bolt cycle after a shot
+    const r = p.rack; r.t += dt;
+    if (!r.ev && r.t > r.dur * 0.35) { r.ev = true; const ej = ejectOf('player', playerFrame(), p); casing(ej.x, ej.y, p.face, WDEF[p.gst.id].cls === 'SG'); }
+    if (r.t >= r.dur || p.reload) p.rack = null;
+  }
+  if (p.reload && p.reload.kind === 'shell') {
+    const r = p.reload; r.t += dt; const shellT = r.per * r.n;
+    if (r.t < shellT) {
+      const idx = Math.floor(r.t / r.per);
+      if ((r.t % r.per) / r.per > 0.66 && r.done <= idx) { r.done = idx + 1; p.mag++; p.reserve--; SFX.shellin(); }
+      if (p.mag > 0 && actHit('fire')) { p.reload = null; p.fireBuf = 0.14; }            // shoot with a round in the tube: cancels the reload
+    } else if (!r.ev.pump) { r.ev.pump = 1; SFX.pump(); }
+    if (p.reload && r.t >= r.dur) p.reload = null;
+  } else if (p.reload) {
     const r = p.reload; r.t += dt; const k = r.t / r.dur;
     if (k > 0.27 && !r.ev.out) { r.ev.out = 1; SFX.magout(); }
     if (k > 0.34 && !r.ev.drop) {
@@ -668,7 +704,18 @@ function playerFrame() {
   const F = (name, i) => { const a = anim(m, name); return a.from + clamp(i, 0, a.n - 1); };
   if (p.dead) { const a = anim(m, 'death'); return F('death', Math.floor(p.deathT * 1000 / a.ms)); }
   if (p.trans) { const a = anim(m, p.trans.name); let i = Math.floor(p.trans.t / p.trans.dur * a.n); if (p.trans.rev) i = a.n - 1 - i; return F(p.trans.name, i); }
+  if (p.ground && (p.nadeAim !== null || p.throwAnim)) {
+    const nm = p.throwAnim ? p.throwAnim.name : 'throw' + stanceSuf(p), a = anim(m, nm);
+    const prog = p.throwAnim ? p.throwAnim.t / p.throwAnim.dur : THROW_WIND * clamp(p.nadeAim / 0.15, 0, 1);
+    return F(nm, Math.floor(prog * a.n));
+  }
+  if (p.reload && p.reload.kind === 'shell') {
+    const r = p.reload, shellT = r.per * r.n, a = anim(m, r.name);
+    if (r.t >= shellT) { const pa = anim(m, 'pump' + r.name.slice(5)); return pa.from + clamp(Math.floor((r.t - shellT) / (r.dur - shellT) * pa.n), 0, pa.n - 1); }
+    return a.from + clamp(Math.floor((r.t % r.per) / r.per * a.n), 0, a.n - 1);
+  }
   if (p.reload) { const a = anim(m, p.reload.name); return F(p.reload.name, Math.floor(p.reload.t / p.reload.dur * a.n)); }
+  if (p.rack && p.rack.t >= 0 && p.ground && !p.trans && Math.abs(p.vx) <= 4) { const nm = p.rack.kind + stanceSuf(p), a = anim(m, nm); return F(nm, Math.floor(p.rack.t / p.rack.dur * a.n)); }
   if (!p.ground) { const k = clamp((p.vy + 258) / (258 + 300), 0, 1); return F('air', Math.round(k * 7)); }
   if (p.slideT > 0) return F('crouch', 2);
   const since = time - p.lastShot;
@@ -718,9 +765,9 @@ function firePlayer() {
   p.kickPx = Math.min(HANDLING.kick.max, (p.kickPx || 0) + kick * HANDLING.kick.px);
   if (!st.quiet) flashAt(mz.x, mz.y, p.face, st.loud > 1.25, st.flash);
   const ej = ejectOf('player', fr, p);
-  casing(ej.x, ej.y, p.face, w.cls === 'SG');
+  if (!RACK[st.id]) casing(ej.x, ej.y, p.face, w.cls === 'SG');
   if (st.quiet) SFX.sup(); else SFX.shot(0, clamp((st.loud - 1) * 2.5, -0.4, 2));
-  if ((w.cls === 'SG' && st.cd > 0.5) || st.id === 'm24') SFX.pump();
+  if (RACK[st.id]) { p.rack = { kind: RACK[st.id], t: -0.1, dur: Math.max(0.3, st.cd * 0.8), ev: false }; SFX.pump(); }
   shake = Math.max(shake, 0.7 * kick);
   if (p.stance === 'stand' && p.ground) p.vx -= p.face * 4 * kick;
   if (!st.quiet) {                                         // gunfire wakes up nearby enemies
@@ -761,7 +808,7 @@ function throwEnemyNade(e) {
 }
 function enemyFrame(e) {
   const m = META.enemy, F = (n, i) => { const a = anim(m, n); return a.from + clamp(i, 0, a.n - 1); };
-  if (e.dead) return F('death', Math.floor(e.deathT * 1000 / anim(m, 'death').ms));
+  if (e.dead) { const dn = e.deathAnim || 'death'; return F(dn, Math.floor(e.deathT * 1000 / anim(m, dn).ms)); }
   if (e.trans) { const a = anim(m, 'stand2crouch'); let i = Math.floor(e.trans.t / e.trans.dur * a.n); if (e.trans.rev) i = a.n - 1 - i; return F('stand2crouch', i); }
   if (e.reload) { const a = anim(m, e.reload.name); return F(e.reload.name, Math.floor(e.reload.t / e.reload.dur * a.n)); }
   const since = time - e.shotT;
@@ -932,6 +979,7 @@ function updateParts(dt) {
   parts = parts.filter(q => !q.dead);
   if (parts.length > 500) parts.splice(0, parts.length - 500);
   for (const l of lights) l.life -= dt;
+  expFlash = Math.max(0, expFlash - dt * 5);
   lights = lights.filter(l => l.life > 0);
 }
 
@@ -1040,7 +1088,15 @@ function drawWorld() {
     const p = player, x = Math.floor(p.x) - camI;
     shadow(x, supportY(p.x, 6, p.y), playerStanceNow() === 'prone' ? 18 : 8, p.ground ? 1 : clamp(1 - (supportY(p.x, 6, p.y) - p.y) / 60, 0.2, 1));
     const fr = playerFrame();
-    heldKick = p.kickPx || 0; drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun); heldKick = 0;
+    heldKick = p.kickPx || 0;
+    const sw = p.swapT > 0 ? Math.sin(Math.PI * (1 - p.swapT / 0.4)) : 0;
+    heldTilt = -(p.kickPx || 0) * 0.03 + sw * 0.45; heldDy = sw * 3 + (p.land > 0 ? p.land * 8 : 0);
+    drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun); heldKick = 0; heldTilt = 0; heldDy = 0;
+    if (!p.dead && p.ground && (p.nadeAim !== null || (p.throwAnim && p.throwAnim.t / p.throwAnim.dur < THROW_REL))) {   // grenade in the throwing hand
+      const f = META.player.frames[fr], pt = framePoint('player', fr, p, f.hx, f.hy), gx = Math.round(pt.x) - camI, gy = Math.round(pt.y);
+      ctx.fillStyle = '#0b0a07'; ctx.fillRect(gx - 2, gy - 3, 4, 5); ctx.fillStyle = '#4a5530'; ctx.fillRect(gx - 1, gy - 2, 2, 3);
+      ctx.fillStyle = '#7a8450'; ctx.fillRect(gx - 1, gy - 2, 1, 1); ctx.fillStyle = '#c9a24a'; ctx.fillRect(gx, gy - 4, 1, 1);
+    }
     if (p.gst.laser && !p.dead && state === 'play') drawLaser();
     if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
   }
@@ -1089,6 +1145,10 @@ function drawWorld() {
         ctx.fillRect(Math.round(o.x + dx * d - camI), Math.round(o.y + dy * d - half), 3, Math.round(half * 2));
       }
     }
+    const hitPt = traceBeam(o, 150);
+    ctx.fillStyle = '#ffe6a8';
+    ctx.globalAlpha = 0.07; ctx.fillRect(Math.round(hitPt.x - camI) - 6, Math.round(hitPt.y) - 5, 12, 10);
+    ctx.globalAlpha = 0.10; ctx.fillRect(Math.round(hitPt.x - camI) - 3, Math.round(hitPt.y) - 3, 6, 6);
     ctx.globalAlpha = 1;
   }
   for (const l of lights) {
@@ -1098,7 +1158,17 @@ function drawWorld() {
     ctx.globalAlpha = 0.05 * k; disc(ctx, x, l.y, l.r);
     ctx.globalAlpha = 0.07 * k; disc(ctx, x, l.y, l.r * 0.62);
     ctx.globalAlpha = 0.10 * k; disc(ctx, x, l.y, l.r * 0.3);
+    if (l.gy !== undefined && l.gy - l.y < l.r) {                // flat pool of light on the ground beneath
+      const w = l.r * Math.sqrt(Math.max(0, 1 - Math.pow((l.gy - l.y) / l.r, 2)));
+      for (let r = 0; r < 3; r++) { ctx.globalAlpha = 0.05 * k; ctx.fillRect(Math.round(x - w * (1 - r * 0.28)), Math.round(l.gy) - 2 + r, Math.round(2 * w * (1 - r * 0.28)), 3 - r); }
+    }
+    if (l.cone) {                                                // flash throws a stepped wedge forward
+      ctx.globalAlpha = 0.045 * k;
+      for (let d = 0; d < l.r * 1.5; d += 3) { const half = 1 + d * 0.22; ctx.fillRect(Math.round(x + l.cone * d - (l.cone < 0 ? 3 : 0)), Math.round(l.y - half), 3, Math.round(half * 2)); }
+    }
   }
+  for (const g of grenades) if (Math.floor(g.fuse * 10) % 2) { ctx.fillStyle = '#ff4020'; ctx.globalAlpha = 0.13; disc(ctx, Math.floor(g.x) - camI, g.y - 1, 8); ctx.globalAlpha = 0.2; disc(ctx, Math.floor(g.x) - camI, g.y - 1, 3); }
+  if (expFlash > 0) { ctx.fillStyle = '#ffe0b0'; ctx.globalAlpha = expFlash * 0.4; ctx.fillRect(0, 0, VW, VH); }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   // foreground weeds (parallax > 1, dark)
   layer(IMG.weeds, 1.25, VH - 26);
@@ -1109,6 +1179,20 @@ function drawWorld() {
   }
   drawWeatherFront();
   ctx.drawImage(vignette, 0, 0);
+}
+function traceBeam(o, maxD) {                                       // where a ray from the muzzle first hits something
+  const dx = Math.cos(o.a), dy = Math.sin(o.a);
+  let x = o.x, y = o.y;
+  for (let d = 3; d < maxD; d += 2) {
+    x = o.x + dx * d; y = o.y + dy * d;
+    if (y >= GY) break;
+    let stop = false;
+    for (const b of boxes) if (x > b.x && x < b.x + b.w && y > b.y) { stop = true; break; }
+    if (!stop) for (const e of enemies) if (!e.dead && inBox(x, y, enemyBox(e))) { stop = true; break; }
+    if (!stop && boss.active && !boss.dead && inBox(x, y, bossBox())) stop = true;
+    if (stop) break;
+  }
+  return { x, y };
 }
 function drawLaser() {
   const o = aimInfo(), dx = Math.cos(o.a), dy = Math.sin(o.a);
