@@ -115,6 +115,11 @@ const GRENADE = {
     handX: 10, handY: 40,   // where the grenade leaves the soldier's hand
     coverOnly: true,        // only throw when the player is behind a crate or barricade
   },
+  fx: {                     // explosion shake and sound, scaled by distance from the player
+    shake: { far: 5, near: 9, nearRange: 60, range: 460, floor: 0.12 },   // px of screen shake (far = at the edge of range)
+    sound: { range: 760, minVol: 0.1, speed: 1100, cutoffNear: 420, cutoffFar: 150, crackRange: 220 },   // speed = px/s of the sound delay
+    ring: { range: 75, freq: 7200, gain: 0.05, secs: 2.4, duck: 0.6, duckSecs: 1.6 },   // ears ringing and muffled hearing when very close
+  },
   marker: {                 // warning ring drawn where an enemy grenade will explode
     color: [255, 80, 48], squash: 0.16, step: 2,   // ring is dashed, one pixel every N
     fillAlpha: 0.22, ringAlpha: 0.9, blinkFuse: 0.4, blinkRate: 14,

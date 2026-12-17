@@ -188,6 +188,11 @@ const GRENADE = {
     handX: 10, handY: 40,   // where the grenade leaves the soldier's hand
     coverOnly: true,        // only throw when the player is behind a crate or barricade
   },
+  fx: {                     // explosion shake and sound, scaled by distance from the player
+    shake: { far: 5, near: 9, nearRange: 60, range: 460, floor: 0.12 },   // px of screen shake (far = at the edge of range)
+    sound: { range: 760, minVol: 0.1, speed: 1100, cutoffNear: 420, cutoffFar: 150, crackRange: 220 },   // speed = px/s of the sound delay
+    ring: { range: 75, freq: 7200, gain: 0.05, secs: 2.4, duck: 0.6, duckSecs: 1.6 },   // ears ringing and muffled hearing when very close
+  },
   marker: {                 // warning ring drawn where an enemy grenade will explode
     color: [255, 80, 48], squash: 0.16, step: 2,   // ring is dashed, one pixel every N
     fillAlpha: 0.22, ringAlpha: 0.9, blinkFuse: 0.4, blinkRate: 14,
@@ -438,12 +443,13 @@ for (const b of document.querySelectorAll('#touch .btn')) {
 }
 
 // -------------------------------------------------------------------- audio --
+const MASTER_VOL = 0.45;
 let AC = null, MASTER = null, NOISE = null, muted = false;
 function audioInit() {
   if (AC) return;
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
-    MASTER = AC.createGain(); MASTER.gain.value = 0.45;
+    MASTER = AC.createGain(); MASTER.gain.value = MASTER_VOL;
     const comp = AC.createDynamicsCompressor(); MASTER.connect(comp); comp.connect(AC.destination);
     NOISE = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
     const d = NOISE.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -485,7 +491,20 @@ const SFX = {
   impact() { sNoise({ type: 'bandpass', freq: rand(1500, 3000), gain: 0.07, decay: 0.02, dur: 0.06 }); },
   flesh() { sNoise({ type: 'lowpass', freq: 600, gain: 0.25, decay: 0.04, dur: 0.1 }); },
   hurt() { sNoise({ type: 'lowpass', freq: 300, gain: 0.5, decay: 0.08, dur: 0.2 }); sTone({ freq: 90, slide: 50, gain: 0.3, decay: 0.1 }); },
-  boom() { sNoise({ freq: 380, gain: 1.0, decay: 0.45, dur: 2.0, rate: 0.6 }); sTone({ freq: 70, slide: 28, gain: 0.7, decay: 0.3, dur: 0.8 }); },
+  boom(dist = 0) {                                       // quieter, duller and later the further away it is
+    const S = GRENADE.fx.sound, v = clamp(1 - dist / S.range, S.minVol, 1), d = dist / S.speed;
+    const cut = lerp(S.cutoffFar, S.cutoffNear, v);
+    sNoise({ freq: cut, gain: 1.0 * v, decay: 0.45, dur: 2.0, rate: 0.6, delay: d });
+    sTone({ freq: 70, slide: 28, gain: 0.7 * v, decay: 0.3, dur: 0.8, delay: d });
+    if (dist < S.crackRange) sNoise({ type: 'highpass', freq: 2500, gain: 0.45 * (1 - dist / S.crackRange), decay: 0.04, dur: 0.25, delay: d });   // sharp crack up close
+  },
+  ring(k) {                                              // k 0..1: ears ringing and everything else muffled
+    if (!AC || muted) return;
+    const R = GRENADE.fx.ring, t = AC.currentTime;
+    sTone({ freq: R.freq, gain: R.gain * k, decay: R.secs * 0.4, dur: R.secs });
+    MASTER.gain.cancelScheduledValues(t); MASTER.gain.setValueAtTime(MASTER_VOL * (1 - R.duck * k), t);
+    MASTER.gain.linearRampToValueAtTime(MASTER_VOL, t + R.duckSecs);
+  },
   whirr() { sTone({ freq: 60, slide: 220, wave: 'sawtooth', gain: 0.05, decay: 0.3, dur: 0.5 }); },
   pickup() { sTone({ freq: 660, gain: 0.08, decay: 0.05 }); sTone({ freq: 990, gain: 0.08, decay: 0.06, delay: 0.06 }); },
   land() { sNoise({ type: 'lowpass', freq: 260, gain: 0.25, decay: 0.05, dur: 0.15 }); },
@@ -755,7 +774,10 @@ function explode(x, y, dmgR = 52, dmg = 45, src = 'boss') {
   lights.push({ x, y: y - 14, r: 110, life: 0.35, max: 0.35, col: '#ff9040' });
   for (let i = 0; i < 14; i++) parts.push({ kind: 'px', x, y: y - 4, vx: rand(-160, 160), vy: rand(-260, -60), g: 500, life: rand(0.5, 1.2), col: Math.random() < 0.5 ? '#3a2d1f' : '#1a1410', stick: true });
   for (let i = 0; i < 4; i++) dust(x + rand(-20, 20), y, true);
-  shake = Math.max(shake, 5); SFX.boom();
+  const pc = playerBox(), dist = Math.hypot((pc.x0 + pc.x1) / 2 - x, (pc.y0 + pc.y1) / 2 - y), FX = GRENADE.fx;
+  const sk = dist < FX.shake.nearRange ? lerp(FX.shake.near, FX.shake.far, dist / FX.shake.nearRange) : FX.shake.far * clamp(1 - dist / FX.shake.range, FX.shake.floor, 1);
+  shake = Math.max(shake, sk); SFX.boom(dist);
+  if (dist < FX.ring.range && !player.dead) SFX.ring(1 - dist / FX.ring.range);
   if (dmgR <= 0) return;
   const BL = GRENADE.blast, oy = y - BL.originLift;
   if (!player.dead) {
