@@ -18,6 +18,7 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | R | Reload |
 | Q | Swap primary / secondary |
 | G | Hold to charge and aim the grenade arc, release to throw (tap = short lob) |
+| E | Peek: rise over cover without firing |
 | B | Hold to steady your breath (stops sway, only while still) |
 | Tab | Field gear (change attachments mid-mission) |
 | Esc / P | Pause menu: volume, shake, reticle, hints, slow motion, key remapping, restart |
@@ -54,6 +55,8 @@ All of this is code-only and tuned from named keys in `game/src/config.js` (and 
 - **Enemy types:** rifleman, armored (head shots matter), rusher (melee), flanker (comes in behind you) and sniper (laser tell, then a heavy shot, so keep moving or get low). They take cover, suppress, shout for help and react to grenades.
 - **Boss:** three phases with telegraphed slam and charge attacks, a stagger window when you burst it down, and reinforcements.
 - **Combat feel:** hit markers, kill-streak banners, slow motion on headshot-streaks, grenade multi-kills and the boss kill, recoil build-up, sway and breath hold, near-miss suppression, and cover from crouching or prone behind crates and sandbags.
+- **Gun feel:** the weapon sprite kicks back along the barrel on every shot, a brighter muzzle light, a brief freeze-frame on kills, headshots and big-bore hits, bullets shove soldiers back (armor resists), and the reticle widens with recoil and turns green while you hold your breath.
+- **Cover:** crouched or prone behind a low wall you stay hunkered (green shield icon, smaller hitbox); firing or holding E rises you over it (amber icon). Bullets chip crates, spray sand from sandbags, spark off barrels and leave dents. Camp in one spot of cover too long and the enemy flushes you out with a flanker and grenades.
 - **World:** explosive barrels that chain, breakable crates, armor plates, damage boost and matched-ammo pickups, a slide, and weather (clear, rain, fog, night) that rotates automatically or can be fixed on the gear screen.
 - **Progression:** difficulty (easy, normal, hard, veteran with no regen or respawns), a scored end screen with a grade, career stats, and weapons, armor and grenades unlocked by lifetime kills. Settings, key bindings and profile persist in `localStorage`.
 

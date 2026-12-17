@@ -387,9 +387,11 @@ function charXform(c, m, x, y, face) {          // after this, character-frame p
   else c.translate(x - m.ax, y - m.gy);
 }
 // gun = weapon cfg {id, att} (player / enemies) or {mini: spinFrame} (boss minigun)
+let heldKick = 0;                                         // set around the player's draw call only
 function drawHeldGun(c, key, f, gun) {
   const W = META.weapons;
   c.save(); c.translate(Math.round(f.wx), Math.round(f.wy)); c.rotate(f.wa);
+  if (heldKick > 0) c.translate(-Math.round(heldKick), 0);                // recoil pulls the weapon back along its barrel
   if (gun.mini !== undefined) {
     const it = W.items['w_minigun_' + (gun.mini % 3)], mp = W.minigun;
     c.drawImage(IMG.wa, it.x, it.y, it.w, it.h, -mp.px, -mp.py, it.w, it.h);
@@ -453,7 +455,8 @@ function droppedMag(x, y, dir, spr) {
 function flashAt(x, y, dir, big, sc = 1) {
   const small = sc < 0.6;
   parts.push({ kind: 'muzzle', x, y, dir, f: (Math.random() * 4) | 0, life: big ? 0.05 : 0.04, sc: small ? 0.5 : 1 });
-  lights.push({ x: x + dir * 6, y, r: (big || sc > 1.2 ? 46 : 34) * (small ? 0.65 : 1), life: 0.06, max: 0.06, col: '#ffb060' });
+  const ML = HANDLING.muzzleLight, lf = 0.06 * ML.life;
+  lights.push({ x: x + dir * 6, y, r: (big || sc > 1.2 ? 46 : 34) * (small ? 0.65 : 1) * ML.radius, life: lf, max: lf, col: '#ffb060' });
 }
 function segHitsBox(x0, y0, x1, y1, b) {                  // does the segment pass through a solid box?
   let t0 = 0, t1 = 1; const dx = x1 - x0, dy = y1 - y0;
@@ -516,8 +519,8 @@ function playerStanceNow() {
 }
 function playerBox() {
   const p = player, st = playerStanceNow();
-  if (st === 'prone') return p.face > 0 ? { x0: p.x - 24, x1: p.x + 20, y0: p.y - 15, y1: p.y } : { x0: p.x - 20, x1: p.x + 24, y0: p.y - 15, y1: p.y };
-  return { x0: p.x - 7, x1: p.x + 7, y0: p.y - HEIGHT[st], y1: p.y };
+  if (st === 'prone') { const y0 = p.y - 15 + hunkerDrop(); return p.face > 0 ? { x0: p.x - 24, x1: p.x + 20, y0, y1: p.y } : { x0: p.x - 20, x1: p.x + 24, y0, y1: p.y }; }
+  return { x0: p.x - 7, x1: p.x + 7, y0: p.y - HEIGHT[st] + hunkerDrop(), y1: p.y };
 }
 function startTrans(seq) {
   const p = player; if (!seq.length) return;
@@ -650,7 +653,7 @@ function updatePlayer(dt) {
 
   // fire
   const trigger = gst.mode === 'auto' || gst.cd >= 0.4 ? fireHeld : p.fireBuf > 0;   // fast semi-autos need a click per shot
-  if (trigger && !p.trans && !p.reload && p.fireCd <= 0 && p.swapT <= 0 && p.throwT <= 0 && p.nadeAim === null) {
+  if (trigger && p.peek >= COVER.hunker.fireAt && !p.trans && !p.reload && p.fireCd <= 0 && p.swapT <= 0 && p.throwT <= 0 && p.nadeAim === null) {
     if (p.mag > 0) { firePlayer(); p.fireBuf = 0; }
     else if (p.fireCd <= -0.25 || actHit('fire')) { SFX.click(); p.fireCd = 0.3; startReload(); }
   }
@@ -703,10 +706,11 @@ function firePlayer() {
   for (let i = 0; i < st.pel; i++) {
     const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off;
     const life = st.range * (st.pel > 1 ? rand(0.75, 1.1) : 1);
-    bullets.push({ x: mz.x, y: mz.y, vx: Math.cos(a) * st.speed * p.face, vy: Math.sin(a) * st.speed, owner: 'p', dmg: st.dmg * playerDamageMult(), life, trail: st.pel > 1 ? 6 : 12, pierce: st.pierce, q: st.quiet });
+    bullets.push({ x: mz.x, y: mz.y, vx: Math.cos(a) * st.speed * p.face, vy: Math.sin(a) * st.speed, owner: 'p', heavy: st.kick >= HANDLING.hitStop.heavyKick, dmg: st.dmg * playerDamageMult(), life, trail: st.pel > 1 ? 6 : 12, pierce: st.pierce, q: st.quiet });
     stats.shots++;
   }
   p.recoil = Math.min(RECOIL.max, p.recoil + kick * RECOIL.perKick);
+  p.kickPx = Math.min(HANDLING.kick.max, (p.kickPx || 0) + kick * HANDLING.kick.px);
   if (!st.quiet) flashAt(mz.x, mz.y, p.face, st.loud > 1.25, st.flash);
   const ej = ejectOf('player', fr, p);
   casing(ej.x, ej.y, p.face, w.cls === 'SG');
@@ -766,8 +770,8 @@ function enemyFrame(e) {
 }
 function aimShot(fromX, fromY, owner, spd, err, dmg, key) {
   const p = player, st = playerStanceNow();
-  const top = p.y - HEIGHT[st];
-  let tx = p.x, ty = p.y - HEIGHT[st] * 0.55;
+  const dr = hunkerDrop(), top = p.y - HEIGHT[st] + dr;
+  let tx = p.x, ty = p.y - HEIGHT[st] * 0.55 + dr * 0.5;
   // shooters can only aim at what they can see: find cover close to the player on the shooter's side
   const dirS = sign(fromX - p.x);
   for (const b of boxes) {
@@ -815,13 +819,14 @@ function updateBullets(dt) {
     for (let i = 0; i < n && bl.life > 0; i++) {
       bl.x += bl.vx * dt / n; bl.y += bl.vy * dt / n;
       if (bl.y >= GY) { bl.life = 0; spark(bl.x, GY - 1); dust(bl.x, GY); break; }
-      for (const b of boxes) if (bl.x > b.x && bl.x < b.x + b.w && bl.y > b.y) { bl.life = 0; spark(bl.x, bl.y); if (Math.random() < 0.4) SFX.impact(); if (b.prop) hitProp(b.prop, bl); break; }
+      for (const b of boxes) if (bl.x > b.x && bl.x < b.x + b.w && bl.y > b.y) { bl.life = 0; if (b.prop) coverImpact(b.prop, bl); else spark(bl.x, bl.y); if (Math.random() < 0.4) SFX.impact(); if (b.prop) hitProp(b.prop, bl); break; }
       if (bl.life <= 0) break;
       if (bl.owner === 'p') nearMissEnemies(bl); else if (!bl.supp && !player.dead) nearMissPlayer(bl);
       if (bl.owner === 'p') {
         for (const e of enemies) if (!e.dead && !(bl.hit && bl.hit.has(e)) && inBox(bl.x, bl.y, enemyBox(e))) {
           const eb = enemyBox(e), head = bl.y < eb.y0 + 11, dmg = bl.dmg * (head ? e.T.head : e.T.body);
           e.hp -= dmg; e.flash = 0.06; e.hurtT = 0.3; wake(e); stats.hits++;
+          shove(e, sign(bl.vx), dmg); if (bl.heavy) hitStop(HANDLING.hitStop.heavy);
           if (e.hp > 0) hitMark(bl.x, bl.y, false);
           blood(bl.x, bl.y, sign(bl.vx)); SFX.flesh();
           if (head && dmg >= 1.4) parts.push({ kind: 'label', x: e.x, y: eb.y0 - 6, txt: 'HEADSHOT', life: 0.8 });
@@ -1030,7 +1035,7 @@ function drawWorld() {
     const p = player, x = Math.floor(p.x) - camI;
     shadow(x, supportY(p.x, 6, p.y), playerStanceNow() === 'prone' ? 18 : 8, p.ground ? 1 : clamp(1 - (supportY(p.x, 6, p.y) - p.y) / 60, 0.2, 1));
     const fr = playerFrame();
-    drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun);
+    heldKick = p.kickPx || 0; drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun); heldKick = 0;
     if (p.gst.laser && !p.dead && state === 'play') drawLaser();
     if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
   }
@@ -1251,6 +1256,7 @@ function frame(ts) {
   const dt = Math.min(1 / 30, (ts - last) / 1000 || 0); last = ts;
   if (!window.__manual) {
     if (isPortrait()) { for (const k in K) K[k] = false; }   // paused until the phone is turned sideways
+    else if (hitStopT > 0) hitStopT -= dt;                   // freeze-frame
     else step(dt * slowFactor(dt));
     present();
   }

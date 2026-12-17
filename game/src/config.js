@@ -11,7 +11,7 @@ const ENEMY_TYPES = {
   rifle:   { n: 'RIFLEMAN', hp: 4,  advance: 30, retreat: 22, hold: [90, 240], range: 300, burst: [2, 4], cd: [1.3, 2.4], dmg: 9, err: 0.2, body: 1,   head: 2,
              tint: null, score: 100, gunPool: null, moveFiring: false, crouches: true,  shout: 170, drop: { ammo: 0.45, med: 0.15, nade: 0.12 } },
   armor:   { n: 'HEAVY',    hp: 12, advance: 24, retreat: 10, hold: [70, 200], range: 280, burst: [3, 5], cd: [1.0, 1.8], dmg: 10, err: 0.22, body: 0.55, head: 1.6,
-             tint: ['#4a6a9a', 0.42], score: 250, gunPool: ['m249', 'g3', 'ak47'], moveFiring: false, crouches: false, shout: 190, drop: { armor: 0.7, ammo: 0.4, med: 0.25 } },
+             tint: ['#4a6a9a', 0.42], score: 250, gunPool: ['m249', 'g3', 'ak47'], moveFiring: false, crouches: false, shout: 190, drop: { armor: 0.7, ammo: 0.4, med: 0.25 }, knock: 0.3 },
   rusher:  { n: 'RUSHER',   hp: 5,  advance: 92, retreat: 0,  hold: [10, 22],  range: 190, burst: [2, 3], cd: [0.7, 1.3], dmg: 7, err: 0.3, body: 1,   head: 2,
              tint: ['#b0602a', 0.45], score: 150, gunPool: ['mp5', 'vector', 'p90'], moveFiring: true, crouches: false, shout: 130, melee: { range: 16, dmg: 18, cd: 0.7 }, drop: { med: 0.3, ammo: 0.3 } },
   flanker: { n: 'FLANKER',  hp: 5,  advance: 56, retreat: 18, hold: [50, 210], range: 280, burst: [2, 4], cd: [1.1, 2.0], dmg: 9, err: 0.2, body: 1,   head: 2,
@@ -69,14 +69,31 @@ const RECOIL = {
   reticleDist: 120, reticleColor: '#ffe9a0',
 };
 
+// ------------------------------------------- weapon handling and feel -------
+const HANDLING = {
+  kick: { px: 2.4, max: 7, recover: 46 },            // the gun sprite pulls back this many px per kick point, then settles
+  muzzleLight: { radius: 1.6, life: 1.5 },           // multipliers on the flash light
+  hitStop: { kill: 0.04, head: 0.075, heavy: 0.05, heavyKick: 2.0 },   // freeze-frame secs on kills, headshots and big-bore hits
+  knock: { perDmg: 38, max: 90, decay: 7, stopBelow: 4 },              // px/s shove per point of damage, and how fast it fades
+  reticle: { scale: 1.9, min: 2, max: 24, steadyColor: '#9affa0', bloomAt: 0.35, bloomAlpha: 0.4 },
+};
+
+// ------------------------------------------------------------- cover --------
+const COVER = {
+  hunker: { drop: { crouch: 14, prone: 5 }, up: 0.1, down: 0.22, hold: 0.35, fireAt: 0.7 },   // lowered hitbox px, peek speeds, grace after firing
+  icon: { hidden: '#8fd48a', exposed: '#e0b05a', rim: '#0b0a07', bob: 1.2, lift: 12 },
+  camp: { radius: 46, time: 7, cooldown: 15, label: 'FLANKED!', flanker: 'flanker', nadeCd: 0.6, giveNades: 1 },
+  impact: { chips: 5, dents: 9, dentLife: 1, sand: 4 },
+};
+
 // ------------------------------------------------------------- slide --------
 const SLIDE = { speed: 150, time: 0.6, cooldown: 0.8, minSpeed: 70, dustEvery: 0.06 };
 
 // ------------------------------------------------- props: hp / drops --------
 const PROPS = {
-  crate:    { hp: 28,  drop: 0.5,  debris: ['#6a4a2a', '#8a6a3a', '#3e2c18'] },
-  sandbags: { hp: 110, drop: 0,    debris: ['#8a7a58', '#6a5e42', '#4a4030'] },
-  barrel:   { hp: 18,  drop: 0,    debris: ['#4a4e52', '#6a6e72', '#2a2c30'] },
+  crate:    { impact: 'splinter', hp: 28,  drop: 0.5,  debris: ['#6a4a2a', '#8a6a3a', '#3e2c18'] },
+  sandbags: { impact: 'sand', hp: 110, drop: 0,    debris: ['#8a7a58', '#6a5e42', '#4a4030'] },
+  barrel:   { impact: 'spark', hp: 18,  drop: 0,    debris: ['#4a4e52', '#6a6e72', '#2a2c30'] },
   explosiveBarrelHp: 5,
   damageFrom: { p: 1, e: 0.15, b: 0.15 },   // bullet damage scale by owner
   blastScale: 1.4,                           // prop damage per point of explosion damage
@@ -171,12 +188,12 @@ const SETTINGS_DEFAULT = { volume: 1, shake: 1, reticle: true, hints: true, slow
 const DEFAULT_BIND = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], jump: ['Space', 'KeyW', 'ArrowUp'],
   crouch: ['KeyS', 'ArrowDown'], prone: ['KeyC', 'ControlLeft', 'KeyZ'], sprint: ['ShiftLeft', 'ShiftRight'],
-  fire: ['KeyJ', 'KeyK'], reload: ['KeyR'], swap: ['KeyQ'], nade: ['KeyG'], steady: ['KeyB'],
+  fire: ['KeyJ', 'KeyK'], reload: ['KeyR'], swap: ['KeyQ'], nade: ['KeyG'], steady: ['KeyB'], peek: ['KeyE'],
   gear: ['Tab', 'KeyL'], pause: ['Escape', 'KeyP'], mute: ['KeyM'],
 };
 const BIND_NAMES = {
   left: 'MOVE LEFT', right: 'MOVE RIGHT', jump: 'JUMP', crouch: 'CROUCH / SLIDE', prone: 'PRONE', sprint: 'SPRINT',
-  fire: 'FIRE', reload: 'RELOAD', swap: 'SWAP GUN', nade: 'GRENADE', steady: 'STEADY AIM', gear: 'GEAR', pause: 'PAUSE', mute: 'MUTE',
+  fire: 'FIRE', reload: 'RELOAD', swap: 'SWAP GUN', nade: 'GRENADE', steady: 'STEADY AIM', peek: 'PEEK OVER COVER', gear: 'GEAR', pause: 'PAUSE', mute: 'MUTE',
 };
 const BIND_ALWAYS = { fire: ['Mouse'] };              // inputs that always work in addition to the bound key
 
@@ -186,6 +203,7 @@ const HINTS = [
   ['enemy',   'HOSTILES AHEAD. [fire] TO ENGAGE'],
   ['reload',  'MAGAZINE EMPTY. [reload] TO RELOAD'],
   ['cover',   'UNDER FIRE. CROUCH [crouch] OR GO PRONE [prone] BEHIND COVER'],
+  ['hunker',  'IN COVER YOU STAY LOW. HOLD [peek] OR FIRE TO RISE OVER IT'],
   ['nade',    'HOLD [nade] TO AIM A GRENADE, RELEASE TO THROW'],
   ['slide',   'SPRINT THEN PRESS [crouch] TO SLIDE'],
   ['barrel',  'RED BARRELS EXPLODE. SHOOT ONE NEAR ENEMIES'],

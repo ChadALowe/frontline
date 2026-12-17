@@ -90,7 +90,33 @@ function updateHints(dt) {
 // ========================================================= player extras =====
 function extendPlayer(p) {
   Object.assign(p, { slideT: 0, slideCd: 0, slideDir: 1, shield: 0, boostT: 0, supp: 0, recoil: 0, breath: RECOIL.breath.max, breathLock: 0,
-    holding: false, cover: false, sprintT: 0, swayPhase: Math.random() * 10, lastDmgT: -9, invuln: 0 });
+    kickPx: 0, peek: 1, campT: 0, campX: 0, flushCd: 0, holding: false, cover: false, sprintT: 0, swayPhase: Math.random() * 10, lastDmgT: -9, invuln: 0 });
+}
+let hitStopT = 0;
+function hitStop(secs) { if (SETTINGS.slowmo) hitStopT = Math.max(hitStopT, secs); }
+function hunkerDrop() {                                    // how far the hitbox sinks while hunkered behind cover
+  const p = player; if (!p.cover || p.peek >= 1) return 0;
+  return (COVER.hunker.drop[p.stance === 'prone' ? 'prone' : 'crouch'] || 0) * (1 - p.peek);
+}
+function shove(e, dir, dmg) {                              // bullets push soldiers back a little
+  const K = HANDLING.knock; e.kb = clamp((e.kb || 0) + dir * dmg * K.perDmg * (e.T.knock === undefined ? 1 : e.T.knock), -K.max, K.max);
+}
+function updateShove(dt) {
+  const K = HANDLING.knock;
+  for (const e of enemies) {
+    if (!e.kb) continue;
+    if (e.dead || Math.abs(e.kb) < K.stopBelow) { e.kb = 0; continue; }
+    const nx = e.x + e.kb * dt;
+    if (!boxes.some(b => nx > b.x - 4 && nx < b.x + b.w + 4 && e.y > b.y + 4)) e.x = clamp(nx, 12, LEVEL_END - 12); else e.kb = 0;
+    e.kb *= Math.max(0, 1 - K.decay * dt);
+  }
+}
+function coverImpact(p, bl) {                              // bullets chew up cover: chips, sand, sparks and lasting dents
+  const cfg = PROPS[p.type] || {}, I = COVER.impact, cols = cfg.debris || ['#555'], dir = -sign(bl.vx);
+  if (cfg.impact === 'spark') spark(bl.x, bl.y);
+  else if (cfg.impact === 'sand') { dust(bl.x, bl.y, false); for (let i = 0; i < I.sand; i++) parts.push({ kind: 'px', x: bl.x, y: bl.y, vx: dir * rand(10, 60), vy: rand(-60, -10), g: 300, life: rand(0.25, 0.5), col: cols[(Math.random() * cols.length) | 0] }); }
+  else for (let i = 0; i < I.chips; i++) parts.push({ kind: 'px', x: bl.x, y: bl.y, vx: dir * rand(20, 100), vy: rand(-110, -20), g: 520, life: rand(0.3, 0.6), col: cols[(Math.random() * cols.length) | 0] });
+  (p.dents = p.dents || []).push({ dx: bl.x - p.x, dy: bl.y - p.y }); if (p.dents.length > I.dents) p.dents.shift();
 }
 function trySlide() {
   const p = player;
@@ -110,6 +136,14 @@ function updatePlayerExtras(dt) {
   if (p.slideT > 0 && (p.stance !== 'crouch' || p.trans)) p.slideT = 0;
   p.recoil = Math.max(0, p.recoil - RECOIL.recover * dt);
   p.cover = inCover(p);
+  p.kickPx = Math.max(0, (p.kickPx || 0) - HANDLING.kick.recover * dt);
+  { const H = COVER.hunker;                                                 // hunker behind cover, rise to peek or fire
+    const up = !p.cover || act('peek') || act('fire') || p.fireBuf > 0 || time - p.lastShot < H.hold;
+    p.peek = clamp(p.peek + (up ? dt / H.up : -dt / H.down), 0, 1);
+    if (p.cover) hint('hunker'); }
+  { const C = COVER.camp; p.flushCd -= dt;                                  // sitting in one spot of cover too long draws a response
+    if (!p.cover || Math.abs(p.x - p.campX) > C.radius) { p.campX = p.x; p.campT = 0; } else p.campT += dt;
+    if (p.campT >= C.time && p.flushCd <= 0 && !boss.active && state === 'play') flushCamper(); }
   p.supp = Math.max(0, p.supp - SUPPRESS.decay * dt);
   const B = RECOIL.breath, still = Math.abs(p.vx) < B.stillSpeed && p.ground && !p.sprinting;
   const want = act('steady') && still && p.breathLock <= 0 && p.breath > 0;
@@ -123,6 +157,17 @@ function updatePlayerExtras(dt) {
     p.slideDust = (p.slideDust || 0) - dt;
     if (p.slideDust <= 0 && p.ground) { p.slideDust = SLIDE.dustEvery; dust(p.x - p.slideDir * 6, p.y, false); }
   }
+}
+function flushCamper() {
+  const p = player, C = COVER.camp; p.campT = 0; p.flushCd = C.cooldown;
+  spawnFlanker(C.flanker);
+  let gave = false;
+  for (const e of enemies) {
+    if (e.dead || !e.alert || e.x < camX - 40 || e.x > camX + VW + 40) continue;
+    if (e.nades <= 0 && !gave && e.T.melee === undefined) { e.nades = C.giveNades; gave = true; }
+    if (e.nades > 0) e.nadeCd = Math.min(e.nadeCd || 0, C.nadeCd);
+  }
+  parts.push({ kind: 'label', x: p.x, y: p.y - 70, txt: C.label, life: 1.4 }); SFX.warn();
 }
 function aimOffset() {                                     // radians (negative = up) added to every shot and shown by the reticle
   const p = player, g = p.gst, key = p.stance === 'prone' ? 'prone' : p.stance === 'crouch' ? 'crouch' : 'stand';
@@ -147,8 +192,12 @@ function drawReticle() {
   if (!SETTINGS.reticle || player.dead || state !== 'play') return;
   const o = aimInfo(), p = player, a = (p.face > 0 ? 0 : Math.PI) + (p.face > 0 ? 1 : -1) * aimOffset();
   const d = RECOIL.reticleDist, cx = o.x + Math.cos(a) * d - camI, cy = o.y + Math.sin(a) * d;
-  const r = Math.max(2, Math.min(18, currentSpread() * d));
-  ctx.fillStyle = RECOIL.reticleColor; ctx.globalAlpha = 0.75;
+  const R = HANDLING.reticle, r = clamp(currentSpread() * d * R.scale, R.min, R.max);
+  if (p.recoil > R.bloomAt) {                                              // bloom ring shows how far the shots will wander
+    ctx.fillStyle = RECOIL.reticleColor; ctx.globalAlpha = R.bloomAlpha;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) ctx.fillRect(Math.round(cx + sx * r * 0.75), Math.round(cy + sy * r * 0.75), 1, 1);
+  }
+  ctx.fillStyle = p.holding ? R.steadyColor : RECOIL.reticleColor; ctx.globalAlpha = 0.75;
   ctx.fillRect(Math.round(cx - r - 2), Math.round(cy), 2, 1); ctx.fillRect(Math.round(cx + r), Math.round(cy), 2, 1);
   ctx.fillRect(Math.round(cx), Math.round(cy - r - 2), 1, 2); ctx.fillRect(Math.round(cx), Math.round(cy + r), 1, 2);
   ctx.fillRect(Math.round(cx), Math.round(cy), 1, 1);
@@ -289,6 +338,10 @@ function drawPropExtras() {                                                // sc
     if (p.explosive) {
       ctx.fillStyle = PROPS.stripe[0]; ctx.fillRect(x + 1, p.y + 7, p.w - 2, 6);
       ctx.fillStyle = PROPS.stripe[1]; for (let i = 0; i < p.w - 2; i += 4) ctx.fillRect(x + 1 + i, p.y + 7 + ((i >> 2) % 2) * 3, 2, 3);
+    }
+    if (p.dents) for (const d of p.dents) {
+      const dx = Math.floor(p.x + d.dx) - camI, dy = Math.floor(p.y + d.dy);
+      ctx.fillStyle = PROPS.crackColor; ctx.fillRect(dx - 1, dy - 1, 2, 2); ctx.fillStyle = 'rgba(255,230,180,.35)'; ctx.fillRect(dx - 1, dy - 2, 2, 1);
     }
     if (p.hpMax && p.hp < p.hpMax * 0.7) {
       ctx.fillStyle = PROPS.crackColor;
@@ -442,6 +495,7 @@ function killEnemy(e, dir, how = {}) {
   e.dead = true; e.deathT = 0; e.reload = null; e.trans = null; e.snipe = null; e.face = -dir || e.face; stats.kills++;
   onKill(e, how);
   dropLoot(e, dir);
+  if (!how.nade && !how.barrel) hitStop(how.head ? HANDLING.hitStop.head : HANDLING.hitStop.kill);
 }
 
 // ================================================================== boss =====
@@ -744,7 +798,7 @@ function hintTriggers() {
   if (pickups.some(k => k.x > camX && k.x < camX + VW)) hint('pickup');
 }
 function systemsUpdate(dt) {
-  updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
+  updateShove(dt); updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
   hintTriggers(); updateHints(dt);
   if (streakMsg && (streakMsg.t -= dt) <= 0) streakMsg = null;
   if (bannerMsg && (bannerMsg.t -= dt) <= 0) bannerMsg = null;
@@ -767,6 +821,14 @@ function drawRadio(o) {
   ctx.fillStyle = '#5a663a'; ctx.fillRect(x - 7, GY - 13, 14, 1); ctx.fillStyle = '#c9a24a'; ctx.fillRect(x - 5, GY - 9, 5, 3);
   ctx.fillStyle = '#0b0a07'; ctx.fillRect(x + 4, GY - 34, 2, 22); ctx.fillStyle = '#8a8a82'; ctx.fillRect(x + 4, GY - 34, 1, 22);
   if (Math.floor(time * 2) % 2) { ctx.fillStyle = inside ? '#7affc0' : '#ff5030'; ctx.fillRect(x + 4, GY - 36, 2, 2); }
+}
+const COVER_ICON = ['.XXXXX.', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
+function drawCoverIcon() {                                                 // green shield while hidden, amber while exposed
+  const p = player; if (!p.cover || p.dead || state !== 'play') return;
+  const I = COVER.icon, x = Math.floor(p.x) - camI - 3, y = Math.floor(p.y - HEIGHT[playerStanceNow()] - I.lift + Math.sin(time * 4) * I.bob);
+  ctx.fillStyle = p.peek < 0.5 ? I.hidden : I.exposed; ctx.globalAlpha = 0.9;
+  COVER_ICON.forEach((row, j) => { for (let i = 0; i < 7; i++) if (row[i] === 'X') ctx.fillRect(x + i, y + j, 1, 1); });
+  ctx.globalAlpha = 1; ctx.fillStyle = I.rim; ctx.fillRect(x + 3, y + 2, 1, 3);
 }
 function drawGate(gx) {
   const x = Math.floor(gx) - camI; if (x < -6 || x > VW + 6) return;
@@ -814,7 +876,7 @@ function drawSystemsWorld() {
   if (o && o.type === 'defend') drawRadio(o);
   const g = gateLimit(); if (g < Infinity) drawGate(g + 8);
   for (const e of enemies) if (!e.dead && e.snipe) drawSniperLaser(e);
-  drawBossTells(); drawWaves(); drawReticle();
+  drawBossTells(); drawWaves(); drawCoverIcon(); drawReticle();
 }
 
 // ================================================================== HUD ======
