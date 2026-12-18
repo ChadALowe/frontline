@@ -461,108 +461,184 @@ do
   finish(img); add("bridge_post", img)
 end
 
-do
-  local newImg, px, rect, block, disc, finish, wheelSpokes = scaledEnv(1.6)
--- jeep ------------------------------------------------------------------
-for f = 0, 1 do
-  local W, H = 60, 32
-  local img = newImg(W, H)
-  block(img, 5, 15, 55, 23, RAMP.olive, 0)                                   -- tub
-  block(img, 38, 12, 57, 20, RAMP.olive, 1)                                  -- hood
-  rect(img, 40, 12, 56, 13, RAMP.olive[5])
-  rect(img, 6, 21, 54, 24, RAMP.metal[2])                                    -- sill
-  for x = 8, 12 do px(img, x, 17, RAMP.black[2]) end                         -- vents
-  rect(img, 33, 6, 35, 15, RAMP.metal[3]); rect(img, 33, 6, 40, 7, RAMP.metal[3]); rect(img, 35, 8, 39, 14, RAMP.glass[3]) ; rect(img, 35, 8, 39, 9, RAMP.glass[5])  -- windshield
-  block(img, 17, 9, 31, 16, RAMP.olive, 2)                                   -- seat back
-  rect(img, 4, 13, 8, 16, RAMP.metal[3]); rect(img, 4, 7, 6, 13, RAMP.metal[3])   -- rear rollbar post
-  rect(img, 4, 6, 20, 7, RAMP.metal[3])                                      -- rollbar
-  block(img, 56, 15, 59, 22, RAMP.metal, 1); px(img, 58, 16, RAMP.yellow[5]) -- bumper + lamp
-  rect(img, 1, 17, 6, 22, RAMP.black[3]); rect(img, 2, 18, 5, 21, RAMP.black[2])   -- spare
-  rect(img, 22, 17, 30, 18, RAMP.red[3]); px(img, 26, 18, RAMP.yellow[4])        -- number plate hint
-  wheelSpokes(img, 14, 25, 6, f); wheelSpokes(img, 46, 25, 6, f)
-  finish(img); add("jeep_" .. f, img)
-end
-do  -- mounted machine gun (pivot at its left end)
-  local img = newImg(22, 8)
-  rect(img, 0, 3, 4, 7, RAMP.metal[2]); rect(img, 3, 2, 12, 5, RAMP.metal[3]); rect(img, 3, 2, 12, 2, RAMP.metal[5])
-  rect(img, 12, 3, 21, 4, RAMP.metal[4]); rect(img, 12, 3, 21, 3, RAMP.metal[5]); rect(img, 19, 2, 21, 5, RAMP.metal[2])
-  rect(img, 5, 5, 8, 7, RAMP.olive[3])
-  finish(img); add("jeep_mg", img)
-end
-do  -- driver bust (drawn while occupied)
-  local img = newImg(10, 11)
-  block(img, 2, 5, 8, 11, RAMP.olive, 1)
-  rect(img, 3, 2, 7, 6, hex("#c79a74")); rect(img, 3, 5, 7, 6, hex("#a47a58"))
-  block(img, 2, 0, 8, 3, RAMP.olive, 0); rect(img, 1, 3, 9, 4, RAMP.olive[2])
-  px(img, 6, 4, RAMP.black[1])
-  finish(img); add("crew", img)
-end
-
-end
-
-do
-  local newImg, px, rect, block, disc, finish, wheelSpokes = scaledEnv(1.8)
--- tanks -------------------------------------------------------------------
-local function tank(prefix, pal, mark)
-  for f = 0, 1 do
-    local W, H = 84, 34
-    local img = newImg(W, H)
-    -- running gear: track belt, return roller, road wheels, drive sprocket + idler
-    for x = 3, 80 do for y = 20, 31 do px(img, x, y, RAMP.black[(y == 20 or y == 31) and 2 or 3]) end end
-    for x = 4, 79 do if (x + f * 2) % 4 < 2 then px(img, x, 21, RAMP.metal[3]); px(img, x, 30, RAMP.metal[3]) end end
-    for _, wx in ipairs({ 14, 24, 34, 44, 54, 64 }) do disc(img, wx, 26, 4, RAMP.metal[2]); disc(img, wx, 26, 2, RAMP.metal[4]); px(img, wx, 26, RAMP.black[2]); px(img, wx - 1, 24, RAMP.metal[5]) end
-    disc(img, 6, 25, 5, RAMP.metal[2]); disc(img, 6, 25, 3, RAMP.metal[3]); px(img, 6, 25, RAMP.black[2])         -- idler (rear)
-    disc(img, 77, 25, 5, RAMP.metal[2]); disc(img, 77, 25, 3, RAMP.metal[3]); px(img, 77, 25, RAMP.black[2])     -- sprocket (front)
-    for k = 0, 7 do local a = k * pi / 4 + f * pi / 8; px(img, 77 + cos(a) * 4, 25 + sin(a) * 4, RAMP.metal[4]) end
-    for x = 14, 66, 4 do px(img, x, 21, RAMP.metal[4]) end
-    -- side skirt over the upper track
-    for sx = 8, 60, 14 do                                                                                -- skirt plates with gaps showing the wheels
-      rect(img, sx, 19, sx + 11, 23, pal[2]); rect(img, sx, 19, sx + 11, 19, pal[4]); rect(img, sx, 22, sx + 11, 23, pal[1])
-      px(img, sx + 2, 21, pal[4]); px(img, sx + 9, 21, pal[4]); px(img, sx, 21, pal[1]); px(img, sx + 11, 21, pal[1])
+-- ------------------------------------------------ jeep + tanks (native pixels) ----
+--  same sizes and pivots as before so the game geometry still lines up; jeep and tanks face right.
+local function plate(img, x0, x1, top, bot, ramp, base, camo, seed)          -- flat armour plate: lit top edge, darker toward the ground
+  for x = x0, x1 do
+    local t, b = top(x), bot(x)
+    if b > t + 0.4 then
+      for y = floor(t + 0.5), floor(b + 0.5) do
+        local v = (y - t) / math.max(1, b - t)
+        local L = base + 0.55 - v * 1.3 + 0.25 * (1 - (x - x0) / math.max(1, x1 - x0))
+        if y == floor(t + 0.5) then L = L + 1 end
+        local i = math.max(1, math.min(5, floor(L + (dith(x, y) - 0.5) * 0.55)))
+        px(img, x, y, ((camo and camoBlob(x, y, seed or 0)) and camo or ramp)[i])
+      end
     end
-    for x = 5, 78, 3 do if (x * 7 + f) % 5 == 0 then px(img, x, 30, RAMP.tan[2]) end end                  -- mud on the tracks
-    -- hull: sloped rear plate, flat deck, long glacis
-    for y = 11, 19 do
-      local xl, xr = 10 - (y - 11) // 2, 66 + (y - 11) * 3 // 2
-      local ci = (y == 11) and 5 or (y < 14 and 4 or (y < 17 and 3 or 2))
-      for x = xl, xr do px(img, x, y, pal[ci]) end
-    end
-    for x = 66, 79 do px(img, x, 12 + (x - 66) * 7 // 13, pal[5]) end                                  -- glacis highlight
-    rect(img, 12, 14, 62, 15, pal[3]); rect(img, 12, 16, 62, 16, pal[2])                               -- fender step
-    -- engine deck grille, exhaust and stowage
-    rect(img, 11, 8, 25, 11, RAMP.black[3]); rect(img, 11, 8, 25, 8, RAMP.metal[4])
-    for x = 12, 24, 2 do px(img, x, 9, RAMP.black[1]); px(img, x, 10, RAMP.black[2]) end
-    rect(img, 7, 12, 10, 16, RAMP.black[2]); px(img, 7, 12, RAMP.metal[4])
-    block(img, 56, 8, 66, 11, pal, 1); rect(img, 56, 8, 66, 8, pal[5]); rect(img, 60, 6, 64, 8, pal[3])  -- driver hatch
-    rect(img, 33, 9, 36, 11, RAMP.olive[3]); rect(img, 33, 9, 36, 9, RAMP.metal[4])                       -- jerry can
-    -- tow cable + rivets + lamp + vision slit
-    for x = 12, 60, 3 do px(img, x, 17, RAMP.black[2]) end
-    for x = 14, 62, 8 do px(img, x, 12, pal[5]) end
-    px(img, 76, 17, RAMP.yellow[5]); px(img, 75, 17, RAMP.yellow[4]); rect(img, 70, 14, 73, 15, RAMP.black[2])
-    if mark then for i = 0, 3 do px(img, 44 + i, 17 + i // 2, mark) end end
-    finish(img); add(prefix .. "_" .. f, img)
   end
-  local t = newImg(30, 15)
-  block(t, 3, 4, 27, 13, pal, 0)                                                                         -- turret body
-  for i = 0, 3 do rect(t, 3 + i, 3 - i // 2 + 1, 27 - i, 4, pal[4 - (i > 1 and 1 or 0)]) end                -- sloped roof
-  rect(t, 3, 4, 27, 4, pal[5]); rect(t, 5, 2, 24, 3, pal[4])
-  block(t, 7, 0, 13, 3, pal, 1); rect(t, 8, 1, 12, 2, RAMP.glass[3]); rect(t, 8, 1, 12, 1, RAMP.glass[5])   -- commander cupola
-  rect(t, 17, 0, 18, 3, RAMP.metal[3]); px(t, 17, 0, RAMP.metal[5])                                       -- AA mg post
-  rect(t, 22, 6, 29, 11, pal[2]); rect(t, 23, 7, 28, 10, RAMP.black[3]); rect(t, 22, 6, 29, 6, pal[4])     -- gun mantlet
-  rect(t, 3, 11, 24, 12, pal[2]); for x = 5, 22, 6 do px(t, x, 8, pal[5]); px(t, x, 10, pal[2]) end        -- bustle + rivets
-  rect(t, 1, 6, 3, 12, RAMP.black[3]); rect(t, 1, 6, 3, 6, RAMP.metal[4])                                  -- turret rear stowage
-  if mark then px(t, 14, 8, mark); px(t, 13, 7, mark); px(t, 15, 7, mark); px(t, 13, 9, mark); px(t, 15, 9, mark) end
-  finish(t); add(prefix .. "_turret", t)
-  local g = newImg(40, 6)
-  rect(g, 0, 1, 40, 5, RAMP.metal[3]); rect(g, 0, 1, 40, 2, RAMP.metal[5]); rect(g, 0, 4, 40, 5, RAMP.metal[2])
-  rect(g, 26, 0, 32, 6, RAMP.metal[2]); rect(g, 26, 0, 32, 1, RAMP.metal[4])
-  rect(g, 36, 0, 40, 6, RAMP.metal[4]); rect(g, 36, 0, 40, 1, RAMP.metal[5]); rect(g, 38, 2, 40, 4, RAMP.black[2])
-  finish(g); add(prefix .. "_gun", g)
 end
-tank("tankp", RAMP.olive, nil)
-tank("tanke", RAMP.metal, RAMP.red[4])
+local function flat(y) return function() return y end end
+local function ring(img, cx, cy, r0, r1, c) for yy = -r1, r1 do for xx = -r1, r1 do local d = xx * xx + yy * yy; if d <= r1 * r1 + r1 * 0.5 and d >= r0 * r0 then px(img, cx + xx, cy + yy, c) end end end end
+local function tyre(img, cx, cy, r, f)                                       -- block-tread tyre, steel rim, turning lug nuts
+  disc(img, cx, cy, r, RAMP.black[3])
+  for k = 0, 23 do local a = k * pi / 12 + f * pi / 24; if k % 2 == 0 then
+    px(img, cx + cos(a) * r, cy + sin(a) * r, RAMP.black[1]); px(img, cx + cos(a) * (r - 1), cy + sin(a) * (r - 1), RAMP.black[2]) end end
+  ring(img, cx, cy, r - 3, r - 2, RAMP.black[4])
+  disc(img, cx, cy, r - 4, RAMP.olive[3]); disc(img, cx - 1, cy - 1, r - 6, RAMP.olive[4])
+  ring(img, cx, cy, r - 4, r - 4, RAMP.olive[2])
+  disc(img, cx, cy, 2, RAMP.metal[4]); px(img, cx - 1, cy - 1, RAMP.metal[5])
+  for k = 0, 4 do local a = k * 2 * pi / 5 + f * pi / 5; px(img, cx + cos(a) * 3.6, cy + sin(a) * 3.6, RAMP.black[2]) end
+  px(img, cx - r + 2, cy - r + 4, RAMP.black[5]); px(img, cx - r + 3, cy - r + 3, RAMP.black[5])
+end
 
+-- jeep: 96 x 51, wheels on the ground at row 50
+for f = 0, 1 do
+  local W, H = 96, 51
+  local img = newImg(W, H)
+  -- chassis shadow between the wheels
+  rect(img, 14, 37, 84, 41, RAMP.black[2])
+  -- tub and rear, hood, flat fenders
+  plate(img, 10, 64, flat(24), flat(38), RAMP.olive, 3, RAMP.tan, 2)
+  plate(img, 62, 90, curve({ { 62, 22 }, { 70, 21 }, { 88, 22 } }), flat(31), RAMP.olive, 4, RAMP.tan, 2)
+  plate(img, 60, 90, flat(31), curve({ { 60, 34 }, { 66, 31 }, { 88, 31 } }), RAMP.olive, 3)
+  plate(img, 10, 34, flat(31), flat(33), RAMP.olive, 3)
+  for x = 10, 63 do px(img, x, 24, RAMP.olive[5]); px(img, x, 25, RAMP.olive[2]) end               -- tub rim
+  -- grille, headlight, bumper, tow hook
+  for y = 22, 34 do for x = 89, 92 do px(img, x, y, (y % 2 == 0 and x > 89) and RAMP.black[2] or RAMP.olive[3]) end end
+  disc(img, 90, 25, 2, RAMP.metal[2]); px(img, 90, 25, RAMP.yellow[5]); px(img, 89, 24, hex("#fff6c8"))
+  rect(img, 84, 35, 95, 38, RAMP.metal[3]); rect(img, 84, 35, 95, 36, RAMP.metal[4]); rect(img, 92, 38, 94, 40, RAMP.metal[2])
+  for x = 86, 93, 3 do px(img, x, 37, RAMP.tan[5]) end                                          -- stencil code on the bumper
+  -- hood details: hinge seam, tie-down, blackout lamp
+  seam(img, { { 66, 23 }, { 66, 30 } }, RAMP.olive); seam(img, { { 64, 27 }, { 88, 27 } }, RAMP.olive)
+  rect(img, 74, 21, 80, 22, RAMP.metal[3])
+  -- fold-down windshield frame with glass
+  for y = 9, 22 do local x = 58 + (22 - y) // 4; px(img, x, y, RAMP.metal[3]); px(img, x + 1, y, RAMP.metal[2]); if y > 10 and y < 21 then px(img, x - 1, y, RAMP.glass[(y < 13) and 5 or 3]); px(img, x - 2, y, RAMP.glass[(y < 14) and 4 or 2]) end end
+  rect(img, 58, 9, 63, 10, RAMP.metal[4])
+  -- seats and roll bar
+  plate(img, 30, 36, flat(15), flat(24), RAMP.tan, 3); plate(img, 44, 50, flat(15), flat(24), RAMP.tan, 3)
+  body(img, 12, 28, curve({ { 12, 23 }, { 14, 18 }, { 20, 16 }, { 26, 17 }, { 28, 23 } }), flat(24), RAMP.tan)     -- folded canvas top
+  for x = 15, 25, 5 do seam(img, { { x, 18 }, { x, 23 } }, RAMP.tan) end
+  for y = 0, 22 do px(img, 13, y, (y < 2) and RAMP.metal[5] or RAMP.black[3]) end; rect(img, 12, 20, 15, 24, RAMP.metal[2])   -- radio aerial
+  -- side: shovel and axe on the tub, step, seams
+  for x = 22, 46 do px(img, x, 30, RAMP.wood[4]); px(img, x, 31, RAMP.wood[2]) end
+  rect(img, 46, 28, 52, 33, RAMP.metal[3]); rect(img, 46, 28, 52, 29, RAMP.metal[4])
+  for _, sx in ipairs({ 25, 42 }) do rect(img, sx, 29, sx + 2, 32, RAMP.black[3]) end
+  seam(img, { { 40, 26 }, { 40, 37 } }, RAMP.olive); seam(img, { { 12, 35 }, { 62, 35 } }, RAMP.olive)
+  rivets(img, 14, 60, 26, 6, RAMP.olive[5])
+  -- rear: jerry can and spare wheel
+  tyre(img, 8, 27, 7, 0); rect(img, 13, 25, 16, 29, RAMP.metal[2])
+  -- wheels
+  tyre(img, 24, 40, 10, f); tyre(img, 74, 40, 10, f)
+  for x = 12, 36 do local y = 30 + abs(x - 24) // 6; if x < 14 or x > 34 then else px(img, x, 29, RAMP.olive[2]) end end
+  polish(img); finish(img); add("jeep_" .. f, img)
 end
+do  -- mounted M2-style machine gun, pivot at (3, 5)
+  local img = newImg(35, 13)
+  rect(img, 0, 3, 3, 8, RAMP.metal[2]); px(img, 0, 2, RAMP.metal[3]); px(img, 0, 8, RAMP.metal[3])     -- spade grips
+  plate(img, 3, 15, flat(1), flat(8), RAMP.metal, 3)                                                    -- receiver
+  for x = 4, 14 do px(img, x, 1, RAMP.metal[5]) end; rect(img, 6, 0, 12, 1, RAMP.metal[4])                -- feed cover
+  plate(img, 5, 13, flat(8), flat(12), RAMP.olive, 3); rect(img, 5, 8, 13, 9, RAMP.olive[5])              -- ammo can
+  plate(img, 15, 26, flat(2), flat(7), RAMP.metal, 2)                                                   -- perforated barrel jacket
+  for x = 16, 25, 2 do px(img, x, 4, RAMP.black[1]) end
+  for x = 26, 33 do px(img, x, 4, RAMP.metal[4]); px(img, x, 5, RAMP.metal[2]) end                        -- barrel
+  rect(img, 31, 3, 35, 7, RAMP.metal[2]); px(img, 34, 4, RAMP.black[1]); px(img, 31, 2, RAMP.metal[4])   -- flash hider, front sight
+  polish(img); finish(img); add("jeep_mg", img)
+end
+do  -- crew bust: helmet with goggles, face, collar, shoulders (16 x 18)
+  local img = newImg(16, 18)
+  plate(img, 2, 14, flat(10), flat(17), RAMP.olive, 3)
+  rect(img, 6, 9, 11, 11, RAMP.olive[2])
+  disc(img, 8, 7, 3, hex("#c79a74")); rect(img, 5, 8, 11, 10, hex("#b08460")); px(img, 10, 6, RAMP.black[1]); px(img, 11, 8, hex("#8a6448"))
+  body(img, 3, 13, curve({ { 3, 4 }, { 6, 1 }, { 10, 1 }, { 13, 4 } }), flat(5), RAMP.olive)
+  for x = 2, 14 do px(img, x, 5, RAMP.olive[2]) end
+  rect(img, 5, 3, 11, 4, RAMP.tan[2]); px(img, 9, 3, RAMP.glass[4]); px(img, 10, 3, RAMP.glass[3])        -- goggles on the helmet
+  polish(img); finish(img); add("crew", img)
+end
+
+-- main battle tank: hull frames, turret, gun (pivot at turret (40, 18) / gun sprite (11, 5))
+local function mbt(prefix, pal, camo, mark)
+  for f = 0, 1 do
+    local W, H = 151, 61
+    local img = newImg(W, H)
+    -- track belt around idler (rear) and sprocket (front)
+    local function inTrack(x, y)
+      if x >= 14 and x <= 136 then return y >= 36 and y <= 60 end
+      local cx, r = (x < 14) and 14 or 136, (x < 14) and 11 or 12
+      return (x - cx) ^ 2 + (y - 47) ^ 2 <= r * r
+    end
+    for y = 33, 60 do for x = 1, 149 do if inTrack(x, y) then
+      local edge = not inTrack(x, y - 2) or not inTrack(x, y + 2) or not inTrack(x - 2, y) or not inTrack(x + 2, y)
+      if edge then px(img, x, y, ((x + y + f * 2) % 4 < 2) and RAMP.metal[3] or RAMP.black[2]) else px(img, x, y, RAMP.black[3]) end
+    end end end
+    for x = 16, 134 do if (x + f * 2) % 4 == 0 then px(img, x, 58, RAMP.metal[4]); px(img, x, 37, RAMP.metal[4]) end end
+    -- road wheels, idler, sprocket
+    for _, wx in ipairs({ 30, 48, 66, 84, 102, 120 }) do
+      disc(img, wx, 50, 8, RAMP.black[3]); disc(img, wx, 50, 7, GREY[2]); disc(img, wx, 50, 5, GREY[3]); disc(img, wx - 1, 49, 3, GREY[4])
+      disc(img, wx, 50, 1, RAMP.metal[5])
+      for k = 0, 5 do local a = k * pi / 3 + f * pi / 6; px(img, wx + cos(a) * 3.5, 50 + sin(a) * 3.5, RAMP.black[2]) end
+    end
+    disc(img, 14, 47, 8, GREY[2]); disc(img, 14, 47, 6, GREY[3]); disc(img, 13, 46, 3, GREY[4]); px(img, 14, 47, RAMP.black[1])
+    disc(img, 136, 47, 9, GREY[2]); disc(img, 136, 47, 7, GREY[3]); disc(img, 136, 47, 3, GREY[4])
+    for k = 0, 9 do local a = k * pi / 5 + f * pi / 10; px(img, 136 + cos(a) * 9, 47 + sin(a) * 9, RAMP.metal[4]); px(img, 136 + cos(a) * 5, 47 + sin(a) * 5, RAMP.black[2]) end
+    for x = 6, 146 do if (x * 7 + f * 3) % 9 == 0 and inTrack(x, 59) then px(img, x, 59, RAMP.tan[2]) end end   -- mud
+    -- hull: sloped rear plate, deck, long glacis
+    plate(img, 4, 146, curve({ { 4, 30 }, { 10, 21 }, { 126, 20 }, { 146, 33 } }), curve({ { 4, 34 }, { 146, 35 } }), pal, 3, camo, 7)
+    for x = 126, 146 do local y = floor(20 + (x - 126) * 13 / 20 + 0.5); px(img, x, y, pal[5]); if has(img, x, y + 1) then px(img, x, y + 1, pal[4]) end end
+    -- side skirts in five bolted plates, wear on the lower edge
+    for k = 0, 4 do
+      local x0 = 20 + k * 22
+      plate(img, x0, x0 + 20, flat(27), curve({ { x0, 40 }, { x0 + 20, 40 } }), pal, 3, camo, 7)
+      for x = x0, x0 + 20 do px(img, x, 27, pal[5]) end
+      px(img, x0 + 2, 29, pal[5]); px(img, x0 + 18, 29, pal[5]); px(img, x0 + 2, 38, pal[1]); px(img, x0 + 18, 38, pal[1])
+      for x = x0, x0 + 20 do if (x * 13 + k) % 5 == 0 then px(img, x, 40, RAMP.metal[4]) end end
+    end
+    for x = 20, 130 do px(img, x, 41, RAMP.black[1]) end
+    -- deck: engine grilles, exhaust, stowage, driver hatch, headlights, spare track links
+    for x = 14, 40 do px(img, x, 20, (x % 3 == 0) and RAMP.black[1] or RAMP.metal[3]); px(img, x, 21, RAMP.black[2]) end
+    rect(img, 4, 23, 10, 29, RAMP.black[2]); rect(img, 5, 24, 9, 25, RAMP.metal[3])
+    plate(img, 44, 52, flat(16), flat(21), RAMP.olive, 3); rect(img, 44, 16, 52, 17, RAMP.metal[4])         -- jerry cans
+    plate(img, 53, 61, flat(16), flat(21), RAMP.olive, 3); rect(img, 53, 16, 61, 17, RAMP.metal[4])
+    plate(img, 108, 122, flat(17), flat(21), pal, 3); rect(img, 112, 15, 118, 17, RAMP.glass[3]); px(img, 113, 15, RAMP.glass[5])
+    for k = 0, 2 do rect(img, 128 + k * 5, 23 + k * 3, 132 + k * 5, 26 + k * 3, RAMP.black[3]); px(img, 128 + k * 5, 23 + k * 3, RAMP.metal[4]) end
+    disc(img, 141, 29, 2, RAMP.metal[2]); px(img, 141, 29, RAMP.yellow[5]); rect(img, 138, 26, 144, 27, RAMP.metal[3])
+    -- tow cable and seams along the hull
+    for x = 12, 124 do if (x + 1) % 3 ~= 0 then px(img, x, 24, RAMP.black[3]) end end
+    seam(img, { { 10, 26 }, { 126, 26 } }, pal)
+    rivets(img, 14, 124, 22, 7, pal[5])
+    if mark then for i = 0, 4 do px(img, 74 + i, 33 - i // 2, mark); px(img, 74 + i, 34 - i // 2, mark) end end
+    polish(img); finish(img); add(prefix .. "_" .. f, img)
+  end
+  -- turret 54 x 27
+  local t = newImg(54, 27)
+  plate(t, 2, 52, curve({ { 2, 13 }, { 8, 6 }, { 22, 4 }, { 40, 4 }, { 50, 9 }, { 52, 13 } }), curve({ { 2, 21 }, { 30, 22 }, { 52, 20 } }), pal, 3, camo, 3)
+  for x = 8, 48 do local y = floor((curve({ { 2, 13 }, { 8, 6 }, { 22, 4 }, { 40, 4 }, { 50, 9 }, { 52, 13 } }))(x) + 0.5); px(t, x, y, pal[5]) end
+  for x = 6, 46 do px(t, x, 23, RAMP.black[2]); px(t, x, 24, RAMP.black[3]) end                                 -- turret ring
+  -- bustle stowage basket at the rear
+  for y = 9, 19 do for x = 0, 5 do if (x + y) % 3 == 0 or x == 0 or y == 9 or y == 19 then px(t, x, y, RAMP.metal[3]) else px(t, x, y, (y > 14) and RAMP.tan[3] or RAMP.olive[3]) end end end
+  -- mantlet around the gun pivot (40, 18)
+  plate(t, 38, 53, curve({ { 38, 11 }, { 53, 13 } }), curve({ { 38, 23 }, { 53, 22 } }), pal, 2, camo, 3)
+  for y = 12, 22 do px(t, 53, y, pal[1]) end
+  -- commander cupola with periscopes (hatch where the crew bust sits), loader hatch, smoke dischargers, aerial
+  plate(t, 13, 29, curve({ { 13, 4 }, { 16, 1 }, { 26, 1 }, { 29, 4 } }), flat(5), pal, 3)
+  for x = 16, 26, 3 do px(t, x, 2, RAMP.glass[4]) end
+  plate(t, 31, 38, flat(3), flat(5), pal, 3)
+  for k = 0, 2 do rect(t, 42 + k * 3, 7 - k, 44 + k * 3, 9 - k, RAMP.black[3]); px(t, 42 + k * 3, 7 - k, RAMP.metal[4]) end
+  for y = 0, 6 do px(t, 9, y, RAMP.metal[3]) end
+  seam(t, { { 8, 12 }, { 38, 12 } }, pal); rivets(t, 10, 36, 16, 6, pal[5])
+  if mark then for k = -2, 2 do px(t, 24 + k, 15, mark); px(t, 24, 15 + k, mark) end end
+  polish(t); finish(t); add(prefix .. "_turret", t)
+  -- gun 72 x 11: breech (under the turret), barrel with fume extractor, muzzle brake
+  local g = newImg(72, 11)
+  plate(g, 0, 22, flat(2), flat(9), RAMP.metal, 2)
+  for x = 22, 64 do px(g, x, 4, RAMP.metal[5]); px(g, x, 5, RAMP.metal[3]); px(g, x, 6, RAMP.metal[2]) end
+  plate(g, 36, 46, curve({ { 36, 4 }, { 38, 3 }, { 44, 3 }, { 46, 4 } }), curve({ { 36, 6 }, { 38, 7 }, { 44, 7 }, { 46, 6 } }), RAMP.metal, 3)
+  seam(g, { { 30, 4 }, { 30, 6 } }, RAMP.metal); seam(g, { { 54, 4 }, { 54, 6 } }, RAMP.metal)
+  plate(g, 64, 71, flat(2), flat(8), RAMP.metal, 3); rect(g, 67, 3, 69, 8, RAMP.black[2]); px(g, 71, 5, RAMP.black[1])
+  polish(g); finish(g); add(prefix .. "_gun", g)
+end
+mbt("tankp", RAMP.olive, RAMP.tan, nil)
+mbt("tanke", GREY, RAMP.metal, RAMP.red[4])
+
 
 do
   local newImg, px, rect, block, disc, finish, wheelSpokes = scaledEnv(1.8)

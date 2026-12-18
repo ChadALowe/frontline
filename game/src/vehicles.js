@@ -8,10 +8,10 @@ let vehicles = [], shells = [], vEng = 0;
 
 const VEH = {
   jeep: { team: 'p', name: 'JEEP',  hw: 40, top: 51, sw: 96, hp: 130, speed: 175, acc: 420, brake: 520, armor: 0.5, score: 0,   spr: 'jeep', frames: 2 },
-  tank: { team: 'p', name: 'TANK',  hw: 68, top: 59, sw: 151, hp: 420, speed: 50,  acc: 170, brake: 300, armor: 0.3, score: 0,   spr: 'tankp', frames: 2 },
-  etank:{ team: 'e', name: 'TANK',  hw: 68, top: 59, sw: 151, hp: 300, speed: 28,  acc: 90,  brake: 200, armor: 0.2, score: 350, spr: 'tanke', frames: 2, hold: 240 },
+  tank: { team: 'p', name: 'TANK',  hw: 68, top: 61, sw: 151, hp: 420, speed: 50,  acc: 170, brake: 300, armor: 0.3, score: 0,   spr: 'tankp', frames: 2 },
+  etank:{ team: 'e', name: 'TANK',  hw: 68, top: 61, sw: 151, hp: 300, speed: 28,  acc: 90,  brake: 200, armor: 0.2, score: 350, spr: 'tanke', frames: 2, hold: 240 },
   apc:  { team: 'e', name: 'APC',   hw: 58, top: 61, sw: 130, hp: 170, speed: 42,  acc: 120, brake: 220, armor: 0.35, score: 250, spr: 'apc', frames: 2, hold: 200 },
-  btank:{ team: 'e', name: 'HEAVY TANK', hw: 68, top: 59, sw: 151, hp: 1300, speed: 22, acc: 70, brake: 200, armor: 0.14, score: 2500, spr: 'tanke', frames: 2, hold: 260, boss: true },
+  btank:{ team: 'e', name: 'HEAVY TANK', hw: 68, top: 61, sw: 151, hp: 1300, speed: 22, acc: 70, brake: 200, armor: 0.14, score: 2500, spr: 'tanke', frames: 2, hold: 260, boss: true },
   gboss:{ team: 'e', name: 'GUNSHIP', hw: 64, top: 0, sw: 173, hp: 760, speed: 130, acc: 0, brake: 0, armor: 0.4, score: 2500, spr: 'heli', frames: 4, air: true, boss: true },
   etruck:{ team: 'e', name: 'FUEL TRUCK', hw: 56, top: 58, sw: 119, hp: 120, speed: 78, acc: 60, brake: 200, armor: 0.75, score: 300, spr: 'etruck', frames: 2 },
   theli:{ team: 'e', name: 'HELI',  hw: 60, top: 0,  sw: 187, hp: 90, speed: 150, acc: 0,   brake: 0,   armor: 0.5, score: 300, spr: 'theli', frames: 4, air: true },
