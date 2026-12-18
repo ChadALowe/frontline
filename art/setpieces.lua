@@ -212,7 +212,7 @@ end
 do
   local newImg, px, rect, block, disc, finish, wheelSpokes = scaledEnv(1.8)
 -- ----------------------------------------------------------- fuel truck ----
-do
+for f = 0, 2 do
   local W, H = 66, 32
   local img = newImg(W, H)
   rect(img, 1, 24, 63, 27, RAMP.metal[2])                                   -- chassis
@@ -228,8 +228,8 @@ do
   rect(img, 51, 11, 59, 17, RAMP.glass[3]); rect(img, 51, 11, 59, 12, RAMP.glass[5]); rect(img, 55, 11, 56, 17, RAMP.glass[2])
   rect(img, 62, 22, 66, 24, RAMP.metal[3]); px(img, 64, 18, RAMP.yellow[5])  -- bumper + lamp
   rect(img, 46, 22, 47, 24, RAMP.red[3])
-  for _, wx in ipairs({ 12, 24, 52 }) do disc(img, wx, 27, 5, RAMP.black[2]); disc(img, wx, 27, 3, RAMP.black[4]); disc(img, wx, 27, 1, RAMP.metal[4]) end
-  finish(img); add("truck", img)
+  for _, wx in ipairs({ 12, 24, 52 }) do rect(img, wx - 6, 21, wx + 6, 22, RAMP.black[2]); wheelSpokes(img, wx, 27, 5, f) end   -- mudguards + wheels
+  finish(img); add(f == 2 and "truck" or ("etruck_" .. f), img)
 end
 
 

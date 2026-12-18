@@ -40,7 +40,7 @@ function worldLoad() {                                          // called from r
     pits.push(pit);
   }
   for (const e of (LEVEL.events || [])) evts.push({ t: e.t, x: e.x, side: e.side, done: false });
-  structLoad(); vehiclesLoad(); supportLoad(); warLoad();
+  hillsLoad(); lanesLoad(); structLoad(); vehiclesLoad(); supportLoad(); warLoad();
 }
 function worldPostSpawn() {                                     // after enemies exist: rooftop positions, officers, stealth flags
   LEVEL.enemies.forEach((t, i) => {
@@ -55,6 +55,7 @@ function worldPostSpawn() {                                     // after enemies
   for (const o of MISSION.objectives) if (o.type === 'demo') { o.fuseT = null; o.beep = 0; }
 }
 function worldOnRespawn() {                                     // a fresh attempt: reset half-finished demolition jobs
+  player.lane = 0; player.laneHop = false;
   for (const o of MISSION.objectives) if (o.type === 'demo') {
     o.fuseT = null;
     for (const q of props) if (q.type === 'site' && q.x >= o.zone[0] && q.x <= o.zone[1]) { q.planted = false; q.plant = 0; }
@@ -64,6 +65,7 @@ function worldOnRespawn() {                                     // a fresh attem
 
 // ---------------------------------------------------------- ladders / climb ----
 function ladderNear(x, y) {
+  if (player.lane) return null;
   for (const l of ladders) if (Math.abs(x - l.x) <= WORLD.ladderGrab && y >= l.y0 - 2 && y <= (l.from || GY) + 1) return l;
   return null;
 }
@@ -262,6 +264,7 @@ function demoSites(o) { return props.filter(q => q.type === 'site' && q.x >= o.z
 function worldObjective(o, dt) {                                // returns true when a stealth / demo / hunt objective is done
   const p = player;
   if (o.type === 'vboss') return vbossObjective(o, dt);
+  if (o.type === 'convoy') return convoyObjective(o, dt);
   if (o.type === 'stealth') {
     if (p.x >= o.gate - 36) { if (!o.alarm) { addScore(WORLD.stealth.bonus); parts.push({ kind: 'label', x: p.x, y: p.y - 62, txt: 'GHOST BONUS', life: 1.6 }); stats.ghost = (stats.ghost || 0) + 1; } o.done = true; return true; }
     if (p.x > o.zone[0] - 160) hint('stealth');
@@ -301,6 +304,7 @@ function worldObjective(o, dt) {                                // returns true 
 function worldObjText(o) {
   if (o.type === 'stealth') return o.text + (o.alarm ? '  ALARM' : '  UNSEEN');
   if (o.type === 'hunt') return o.text;
+  if (o.type === 'convoy') return o.text + (o.list ? '  ' + o.list.filter(v => !v.dead).length + ' LEFT' : '');
   if (o.type === 'vboss') return o.text + (o.v && !o.v.dead ? '  ' + Math.ceil(o.v.hp / o.v.hpMax * 100) + '%' : '');
   if (o.type === 'demo') {
     const s = demoSites(o), n = s.filter(q => q.planted).length;
@@ -311,15 +315,16 @@ function worldObjText(o) {
 
 // ------------------------------------------------------------------- update ----
 function worldUpdate(dt) {                                      // once per frame, after the player and enemies moved
+  laneUpdate(dt);
   vehiclesUpdate(dt); supportUpdate(dt); warUpdate(dt); updatePits(dt); updateMines(dt); updateFires(dt); updateHeli(dt);
-  for (const ev of evts) if (!ev.done && player.x > ev.x && !player.dead) { ev.done = true; if (ev.t === 'strafe' && !heli) startStrafe(); else if (ev.t === 'lanetank') spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); else if (['etank', 'apc', 'theli'].includes(ev.t)) spawnVehicleEvent(ev.t, ev.side || 'right'); else if (ev.t === 'drop') spawnDrop(clamp(player.x + player.face * 90, camX + 40, camX + VW - 40)); else if (ev.t === 'mate' && !mate) spawnMate(); }
+  for (const ev of evts) if (!ev.done && player.x > ev.x && !player.dead) { ev.done = true; if (ev.t === 'strafe' && !heli) startStrafe(); else if (ev.t === 'lanetank' && lanes.length) { hint('laneRoad'); spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); } else if (ev.t === 'lanetank' && !lanes.length) spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); else if (['etank', 'apc', 'theli'].includes(ev.t)) spawnVehicleEvent(ev.t, ev.side || 'right'); else if (ev.t === 'drop') spawnDrop(clamp(player.x + player.face * 90, camX + 40, camX + VW - 40)); else if (ev.t === 'mate' && !mate) spawnMate(); }
   if (ladders.length && !player.dead && ladders.some(l => Math.abs(l.x - player.x) < 130)) hint('ladder');
   for (const e of enemies) if (e.elev && !e.dead && !(e.y < GY - 1)) e.elev = 0;
 }
 
 // -------------------------------------------------------------------- draw ----
 function drawPits() {                                           // after the ground layer, before props
-  drawLaneVehicles();
+  drawLanes(); drawLaneVehicles(); if (player.lane && !player.veh) drawPlayerSprite(); drawHills();
   for (const pit of pits) {
     const x0 = Math.floor(pit.x0) - camI, x1 = Math.floor(pit.x1) - camI; if (x1 < -6 || x0 > VWZ + 6) continue;
     ctx.fillStyle = '#08070a'; ctx.fillRect(x0, GY - 6, x1 - x0, VHZ - GY + 6);
@@ -466,4 +471,99 @@ function drawStructs() {
     const it = spItem(s.spr), x = Math.floor(s.x) - camI; if (x > VWZ + 10 || x + it.w < -10) continue;
     spDraw(ctx, s.spr, x, s.y);
   }
+}
+
+// ------------------------------------------------------------------ hills ----
+//  {x, w, h, s}: an earth mound with sloped sides. Everything that walks follows it, bullets bury in it
+let hills = [];
+function hillH(x) {
+  let h = 0;
+  for (const q of hills) {
+    if (x <= q.x || x >= q.x + q.w) continue;
+    const t = Math.min(1, (x - q.x) / q.s, (q.x + q.w - x) / q.s), y = q.h * t * t * (3 - 2 * t);
+    if (y > h) h = y;
+  }
+  return h;
+}
+function groundAt(x) { return GY - hillH(x); }
+function hillSlope(x, d) { return Math.atan2(groundAt(x + d) - groundAt(x - d), 2 * d); }
+function hillsLoad() {
+  hills = (LEVEL.hills || []).map(q => Object.assign({ s: Math.max(60, q.h * 2.6) }, q));
+  for (const q of hills) q.img = renderHill(q);
+}
+function renderHill(q) {                                                       // pre-rendered pixel mound: grass lip, strata, stones, crater pocks
+  const c = document.createElement('canvas'); c.width = q.w; c.height = q.h + 8;
+  const g = c.getContext('2d'), base = q.h + 6, hsh = (a, b) => (((a * 73856093) ^ (b * 19349663)) >>> 0) % 97;
+  const dirt = ['#2b2019', '#33271d', '#3c2e22', '#47372a'], grass = ['#2f3a1c', '#46532a', '#5d6b34', '#76844a'];
+  for (let x = 0; x < q.w; x++) {
+    const top = Math.round(base - hillH(q.x + x + 0.5)), sl = groundAt(q.x + x + 2) - groundAt(q.x + x - 2);
+    if (top >= base) continue;
+    for (let y = top; y < base + 2; y++) {
+      const d = y - top, n = hsh(x, y);
+      let k = d < 6 ? 3 : d < 14 ? 2 : d < 26 ? 1 : 0;
+      if (n < 9) k = Math.max(0, k - 1); else if (n > 91) k = Math.min(3, k + 1);
+      if (((y + (x >> 3)) % 9) === 0 && n < 50) k = Math.max(0, k - 1);              // strata lines
+      if (sl > 0.6) k = Math.max(0, k - 1);                                          // falling slope faces away from the light
+      g.fillStyle = dirt[k]; g.fillRect(x, y, 1, 1);
+    }
+    // grass lip, tufts sticking up
+    const lit = sl < -0.5 ? 3 : sl > 0.5 ? 1 : 2;
+    g.fillStyle = grass[lit]; g.fillRect(x, top, 1, 2);
+    g.fillStyle = grass[0]; g.fillRect(x, top + 2, 1, 1);
+    if (hsh(x, 7) < 22) { g.fillStyle = grass[Math.min(3, lit + 1)]; g.fillRect(x, top - 1 - (hsh(x, 3) % 3), 1, 1 + (hsh(x, 3) % 3)); }
+  }
+  for (let i = 0; i < q.w / 14; i++) {                                         // stones and pocks
+    const x = 6 + hsh(i, 1) % Math.max(1, q.w - 12), top = base - hillH(q.x + x), y = Math.round(top + 6 + hsh(i, 2) % Math.max(1, base - top - 6));
+    if (y >= base) continue;
+    if (i % 3) { g.fillStyle = '#5a5248'; g.fillRect(x, y, 3, 2); g.fillStyle = '#7a7064'; g.fillRect(x, y, 2, 1); g.fillStyle = '#1e1712'; g.fillRect(x, y + 2, 3, 1); }
+    else { g.fillStyle = '#1e1712'; g.fillRect(x, y, 4, 2); g.fillStyle = '#2b2019'; g.fillRect(x + 1, y + 2, 3, 1); }
+  }
+  return c;
+}
+function drawHills() {
+  for (const q of hills) { const x = Math.floor(q.x) - camI; if (x > VWZ || x + q.w < 0) continue; ctx.drawImage(q.img, x, GY - q.h - 6); }
+}
+
+// ------------------------------------------------------------- the far road ----
+//  {x0, x1}: a raised road behind the fighting line. F hops you up onto it: no cover there, but your
+//  bullets reach the armour on that road, and the props down front no longer stop them
+const LANE_DY = 18;
+let lanes = [];
+function lanesLoad() { lanes = (LEVEL.lanes || []).map(z => Object.assign({}, z)); for (const z of lanes) z.img = renderLane(z); }
+function laneAt(x) { for (const z of lanes) if (x > z.x0 + 14 && x < z.x1 - 14) return z; return null; }
+function laneToggle() {
+  const p = player;
+  if (p.lane) { p.lane = 0; p.laneHop = false; p.vy = -70; p.ground = false; SFX.step(1.2); return true; }
+  const z = laneAt(p.x); if (!z || p.climb) return false;
+  p.lane = 1; p.laneZone = z; p.laneHop = true; p.vy = -200; p.ground = false; SFX.step(1.5); dust(p.x, p.y); hint('laneStep');
+  return true;
+}
+function laneUpdate(dt) {
+  const p = player; if (!p.lane) return;
+  const z = p.laneZone; p.x = clamp(p.x, z.x0 + 12, z.x1 - 12);
+  if (p.ground) p.laneHop = false;
+  for (const v of vehicles) if (v.lane && !v.dead) {                            // the far-road armour is solid to you up there
+    const hw = VEH[v.k].hw + 4; if (Math.abs(p.x - v.x) < hw) p.x = v.x + Math.sign(p.x - v.x || 1) * hw;
+  }
+}
+function renderLane(z) {                                                          // embanked road: kerb, cracked asphalt, rubble retaining wall
+  const w = Math.round(z.x1 - z.x0), h = LANE_DY + 2, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), hsh = (a, b) => (((a * 73856093) ^ (b * 19349663)) >>> 0) % 97;
+  for (let x = 0; x < w; x++) {
+    const edge = Math.min(x, w - 1 - x), ramp = edge < 16 ? Math.round((16 - edge) * 0.9) : 0;   // rubble slopes at both ends
+    for (let y = ramp; y < h; y++) {
+      const n = hsh(x, y); let col;
+      if (y === ramp) col = edge < 16 ? '#5a5048' : '#7a7468';
+      else if (y === ramp + 1 && edge >= 16) col = '#4e4a44';
+      else if (y < 7 && edge >= 16) col = n < 6 ? '#1a1a1e' : (x + y * 3) % 23 === 0 ? '#2e2e34' : n < 50 ? '#28282d' : '#242428';
+      else { const bx = ((x + (((y - 7) / 4) | 0) * 5) % 10); col = (y % 4 === 0 || bx === 0) ? '#1e1814' : n < 30 ? '#4a3e34' : n < 70 ? '#3e342c' : '#5a4c40'; }
+      g.fillStyle = col; g.fillRect(x, y, 1, 1);
+    }
+    if (edge >= 16 && x % 26 < 12 && hsh(x, 1) % 5) { g.fillStyle = '#6a6250'; g.fillRect(x, 4, 1, 1); }   // faded centre line
+  }
+  for (let i = 0; i < w / 40; i++) { const x = 18 + hsh(i, 5) % Math.max(1, w - 36); g.fillStyle = '#121214'; g.fillRect(x, 2 + hsh(i, 6) % 3, 4 + hsh(i, 7) % 6, 1); }   // cracks
+  return c;
+}
+function drawLanes() {
+  for (const z of lanes) { const x = Math.floor(z.x0) - camI; if (x > VWZ || x + z.img.width < 0) continue; ctx.drawImage(z.img, x, GY - LANE_DY); }
 }

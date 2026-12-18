@@ -38,7 +38,7 @@ function updateBombs(dt) {
   const S = SUPPORT.strike;
   for (const b of bombs) {
     b.vy += 520 * dt; b.y += b.vy * dt; b.x += b.vx * dt;
-    if (b.y >= GY - 3) { b.dead = true; explode(b.x, GY - 4, S.radius, S.dmg, 'player'); shake = Math.max(shake, 3); }
+    if (b.y >= groundAt(b.x) - 3) { b.dead = true; explode(b.x, GY - 4, S.radius, S.dmg, 'player'); shake = Math.max(shake, 3); }
     else if (Math.random() < 0.5) parts.push({ kind: 'px', x: b.x, y: b.y - 6, vx: 0, vy: -10, g: 0, life: 0.3, col: '#9a9488' });
   }
   bombs = bombs.filter(b => !b.dead);
@@ -94,7 +94,7 @@ function updateMate(dt) {
   e.vx = ad > 4 && !(tgt && e.burstN > 0) ? sign(dx) * (far ? M.run : M.speed) : 0;
   if (e.vx) e.face = tgt ? e.face : sign(e.vx);
   e.x += e.vx * dt; e.phase += (e.vx ? Math.abs(e.vx) * dt / 22 : 0) * (sign(e.vx) === e.face ? 1 : -1);
-  if (!pitAt(e.x)) e.y = GY; else { e.y += 160 * dt; if (e.y > GY + 26) { mate = null; mateRespawn = 6; } }
+  if (!pitAt(e.x)) e.y = groundAt(e.x); else { e.y += 160 * dt; if (e.y > GY + 26) { mate = null; mateRespawn = 6; } }
   if (Math.abs(e.x - p.x) > 360) e.x = p.x - p.face * 90;                        // never get left behind
   // enemy fire
   for (const bl of bullets) if (bl.owner === 'e' && bl.life > 0 && inBox(bl.x, bl.y, enemyBox(e))) {

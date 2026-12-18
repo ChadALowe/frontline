@@ -13,6 +13,7 @@ const VEH = {
   apc:  { team: 'e', name: 'APC',   hw: 58, top: 61, sw: 130, hp: 170, speed: 42,  acc: 120, brake: 220, armor: 0.35, score: 250, spr: 'apc', frames: 2, hold: 200 },
   btank:{ team: 'e', name: 'HEAVY TANK', hw: 68, top: 59, sw: 151, hp: 1300, speed: 22, acc: 70, brake: 200, armor: 0.14, score: 2500, spr: 'tanke', frames: 2, hold: 260, boss: true },
   gboss:{ team: 'e', name: 'GUNSHIP', hw: 64, top: 0, sw: 173, hp: 760, speed: 130, acc: 0, brake: 0, armor: 0.4, score: 2500, spr: 'heli', frames: 4, air: true, boss: true },
+  etruck:{ team: 'e', name: 'FUEL TRUCK', hw: 56, top: 58, sw: 119, hp: 120, speed: 78, acc: 60, brake: 200, armor: 0.75, score: 300, spr: 'etruck', frames: 2 },
   theli:{ team: 'e', name: 'HELI',  hw: 60, top: 0,  sw: 187, hp: 90, speed: 150, acc: 0,   brake: 0,   armor: 0.5, score: 300, spr: 'theli', frames: 4, air: true },
 };
 const VW_CFG = {
@@ -44,7 +45,7 @@ function vehDamage(v, d, silent) {
 function vehDie(v) {
   const D = VEH[v.k]; v.dead = true; v.hp = 0;
   if (v.occ) { vehExit(v, true); }
-  const big = v.k === 'tank' || v.k === 'etank';
+  const big = v.k === 'tank' || v.k === 'etank' || v.k === 'etruck';
   if (D.air) { v.st = 'dying'; v.vy = 0; v.spin = 0; banner('HELICOPTER HIT', 1.2, '#b8d070'); }
   else {
     v.wreck = true; v.t = 0;
@@ -74,7 +75,7 @@ function vehEnter(v) {
 }
 function vehExit(v, forced) {
   const p = player; v.occ = false; p.veh = null; v.vx *= 0.3; p.exitT = time;
-  p.x = v.x + (forced ? v.face * 6 : -v.face * (VEH[v.k].hw + 10)); p.y = GY; p.vx = 0; p.vy = forced ? -90 : 0; p.ground = !forced; p.invuln = Math.max(p.invuln, 0.8);
+  p.x = v.x + (forced ? v.face * 6 : -v.face * (VEH[v.k].hw + 10)); p.y = groundAt(p.x); p.vx = 0; p.vy = forced ? -90 : 0; p.ground = !forced; p.invuln = Math.max(p.invuln, 0.8);
   if (forced) damagePlayer(16, v.face, true);
   SFX.bolt();
 }
@@ -85,7 +86,7 @@ function driveBlock(v, nx) {                                                 // 
   for (const b of boxes) {
     if (b.y > GY - 6 || nx + D.hw <= b.x || nx - D.hw >= b.x + b.w) continue;
     if (f > 0 ? b.x < v.x + D.hw - 4 : b.x + b.w > v.x - D.hw + 4) continue;   // already inside (just spawned on it)
-    if ((v.k === 'tank' || v.k === 'etank' || v.k === 'btank' || v.k === 'apc') && b.prop && !b.prop.explosive && b.prop.type !== 'truck') { removeProp(b.prop); dust(b.x + b.w / 2, GY, true); SFX.crate(); stats.crushed = (stats.crushed || 0) + 1; continue; }
+    if ((v.k === 'tank' || v.k === 'etank' || v.k === 'btank' || v.k === 'apc' || v.k === 'etruck') && b.prop && !b.prop.explosive && b.prop.type !== 'truck') { removeProp(b.prop); dust(b.x + b.w / 2, GY, true); SFX.crate(); stats.crushed = (stats.crushed || 0) + 1; continue; }
     if (b.prop && b.prop.type === 'barrel' && v.k !== 'jeep') { damageProp(b.prop, 99); continue; }       // heavy armour sets barrels off
     return true;
   }
@@ -122,7 +123,8 @@ function driveStep(dt) {
   ramEnemies(v, dt);
   // pits: only an intact bridge will carry you
   const pit = pitAt(v.x);
-  if (pit && !plats.some(q => q.plank && v.x > q.x && v.x < q.x + q.w)) { v.y += 160 * dt; if (v.y > GY + 24) { vehDie(v); return; } } else v.y = GY;
+  if (pit && !plats.some(q => q.plank && v.x > q.x && v.x < q.x + q.w)) { v.y += 160 * dt; if (v.y > GY + 24) { vehDie(v); return; } } else v.y = groundAt(v.x);
+  v.tilt = (v.tilt || 0) + (hillSlope(v.x, VEH[v.k].hw * 0.6) - (v.tilt || 0)) * Math.min(1, dt * 8);
   p.x = v.x; p.y = v.y; p.ground = true; p.vx = v.vx; p.vy = 0; p.face = v.face; p.stance = 'stand';
   // weapons
   const muz = vehMuzzle(v);
@@ -159,7 +161,7 @@ function updateShells(dt) {
     const n = Math.max(1, Math.ceil(Math.hypot(s.vx, s.vy) * dt / 3));
     for (let i = 0; i < n && s.life > 0; i++) {
       if (s.g) s.vy += s.g * dt / n;
-      s.x += s.vx * dt / n; s.y += s.vy * dt / n; let hit = s.y >= GY - 1;
+      s.x += s.vx * dt / n; s.y += s.vy * dt / n; let hit = s.y >= groundAt(s.x) - 1;
       if (!hit) for (const b of boxes) if (s.x > b.x && s.x < b.x + b.w && s.y > b.y) { hit = true; break; }
       if (!hit && s.owner === 'p') {
         for (const e of enemies) if (!e.dead && inBox(s.x, s.y, enemyBox(e))) { hit = true; break; }
@@ -178,7 +180,7 @@ function updateShells(dt) {
 
 // -------------------------------------------------------------------- enemy AI ----
 function fireEnemyShell(v, C, big) {
-  if (v.lane) return lobShell(v, C);
+  if (v.lane && !player.lane) return lobShell(v, C);
   const m = vehMuzzle(v), p = player, tx = p.x, ty = p.y - 22, a = clamp(Math.atan2(ty - m.y, Math.abs(tx - m.x)), -0.5, 0.5);
   v.aim = a; v.recoil = 10; v.cd = rand(C.cannonCd[0], C.cannonCd[1]);
   shells.push({ x: m.x, y: m.y, vx: v.face * Math.cos(a) * C.shellSpeed, vy: Math.sin(a) * C.shellSpeed, owner: 'e', dmg: C.shellDmg, R: C.shellR, life: 2.4 });
@@ -215,6 +217,22 @@ function updateGunBoss(v, dt) {                                               //
     }
     if (v.n >= C.rockets + (ang ? 2 : 0) && v.t > 1.6) { v.side = -v.side; v.st = 'move'; v.tx = clamp(p.x + v.side * 175, camX + 60, camX + VWZ - 60); v.ty = GY - C.alt - rand(0, 20); }
   }
+}
+function convoyObjective(o, dt) {                                             // trucks roll in from the right with an APC behind
+  const p = player;
+  if (!o.list) {
+    if (p.x < o.zone[0] + 120) return false;
+    o.list = [];
+    for (let i = 0; i < o.n; i++) { const v = spawnVehicleEvent('etruck', 'right', { quiet: true }); v.x += i * 175; v.vx = -VEH.etruck.speed; o.list.push(v); }
+    const a = spawnVehicleEvent('apc', 'right', { quiet: true }); a.x += o.n * 175 + 40;
+    banner('CONVOY INBOUND', 2.4, '#e05040'); SFX.warn(); hint('convoy');
+    return false;
+  }
+  for (const v of o.list) if (!v.dead && v.x < camX - 260) {                 // got past: circles back round
+    v.x = camX + VWZ + 220 + rand(0, 140); v.vx = -VEH.etruck.speed;
+    if (!o.warned) { o.warned = 1; banner('A TRUCK GOT THROUGH. IT IS CIRCLING BACK', 2, '#e0a040'); }
+  }
+  return o.list.every(v => v.dead);
 }
 function vbossObjective(o, dt) {
   if (!o.v) {
@@ -277,9 +295,20 @@ function updateEnemyVehicle(v, dt) {
     let nx = v.x + v.vx * dt; if (v.lane || !driveBlock(v, nx)) v.x = nx; else v.vx = 0;
     v.wp += Math.abs(v.vx) * dt / 9;
     if (pitAt(v.x) && !plats.some(q => q.plank && v.x > q.x && v.x < q.x + q.w)) { v.y += 160 * dt; if (v.y > GY + 24) { v.dead = true; v.wreck = false; v.gone = true; } }
+    else if (!v.lane) { v.y = groundAt(v.x); v.tilt = (v.tilt || 0) + (hillSlope(v.x, VEH[v.k].hw * 0.6) - (v.tilt || 0)) * Math.min(1, dt * 8); }
     if (Math.abs(v.vx) > 6 && ad < 360 && (v.eng = (v.eng || 0) - dt) <= 0) { v.eng = 0.14; sNoise({ type: 'lowpass', freq: 120, gain: 0.07 * clamp(1 - ad / 360, 0.1, 1), decay: 0.05, dur: 0.1 }); }
   } else if (v.k === 'theli') updateTroopHeli(v, dt);
   else if (v.k === 'gboss') updateGunBoss(v, dt);
+  else if (v.k === 'etruck') {                                                // the convoy keeps rolling, whatever is in the way
+    v.face = -1; v.vx = Math.max(-D.speed, v.vx - D.acc * dt);
+    let nx = v.x + v.vx * dt; if (!driveBlock(v, nx)) v.x = nx; else v.vx *= 0.5;
+    v.wp += Math.abs(v.vx) * dt / 7;
+    if (pitAt(v.x) && !plats.some(q => q.plank && v.x > q.x && v.x < q.x + q.w)) { v.y += 160 * dt; if (v.y > GY + 24) vehDie(v); }
+    else { v.y = groundAt(v.x); v.tilt = (v.tilt || 0) + (hillSlope(v.x, D.hw * 0.6) - (v.tilt || 0)) * Math.min(1, dt * 8); }
+    v.hitT = (v.hitT || 0) - dt;                                               // don't stand in the road
+    if (!p.dead && !p.veh && v.hitT <= 0 && Math.abs(v.x - p.x) < D.hw - 6 && p.y > v.y - 30 && Math.abs(v.vx) > 30) { v.hitT = 3; damagePlayer(18, -1); p.vx = -160; p.vy = -140; p.ground = false; }
+    if (ad < 380 && (v.eng = (v.eng || 0) - dt) <= 0) { v.eng = 0.12; sNoise({ type: 'lowpass', freq: 150, gain: 0.06 * clamp(1 - ad / 380, 0.1, 1), decay: 0.05, dur: 0.1 }); }
+  }
 }
 function ENEMY_TYPES_OK(t) { return (typeof ENEMY_TYPES !== 'undefined' && ENEMY_TYPES[t]) ? t : 'rifle'; }
 function updateTroopHeli(v, dt) {
@@ -307,7 +336,7 @@ function vehiclesUpdate(dt) {
   if (!p.veh && !p.dead && actHit('use') && p.ground && !p.climb && time - (p.exitT || -9) > 0.25) {
     let best = null, bd = 1e9;
     for (const v of vehicles) if (v.team === 'p' && !v.dead && !v.occ) { const d = Math.abs(v.x - p.x); if (d < VEH[v.k].hw + 16 && d < bd) { best = v; bd = d; } }
-    if (best) vehEnter(best);
+    if (best && !p.lane) vehEnter(best); else laneToggle();
   }
   for (const v of vehicles) {
     v.flash -= dt;
@@ -320,7 +349,7 @@ function vehiclesUpdate(dt) {
   for (const bl of bullets) {
     if (bl.life <= 0) continue;
     if (bl.owner === 'p') {
-      for (const v of vehicles) if (!v.dead && v.team === 'e' && !v.lane && inBox(bl.x, bl.y, vehBox(v))) {
+      for (const v of vehicles) if (!v.dead && v.team === 'e' && (!v.lane || bl.lane) && inBox(bl.x, bl.y, vehBox(v))) {
         vehDamage(v, bl.dmg * vehBulletMult(v, bl)); bl.life = 0; spark(bl.x, bl.y); SFX.impact(); stats.hits++; hitMark(bl.x, bl.y, false); break;
       }
     } else {
@@ -336,8 +365,9 @@ function spawnVehicleEvent(kind, side, opts = {}) {                          // 
   const left = side === 'left', x = left ? player.x - VWZ / 2 - 90 : player.x + VWZ / 2 + (VEH[kind].boss ? 40 : 90);
   const v = addVehicle(kind, x, Object.assign({ face: left ? 1 : -1, dir0: left ? -1 : 1 }, opts));
   if (kind === 'gboss') { v.y = GY - VW_CFG.gboss.alt; }
+  if (opts.lane) v.y = GY - LANE_DY;
   if (kind === 'theli') { v.x = left ? player.x - VWZ / 2 - 120 : player.x + VWZ / 2 + 120; v.y = GY - VW_CFG.theli.alt - rand(0, 10); }
-  if (!VEH[kind].boss) banner(kind === 'theli' ? 'TROOP HELICOPTER' : kind === 'apc' ? 'APC INBOUND' : opts.lane ? 'ARMOUR ON THE FAR ROAD' : 'ENEMY TANK', 2.2, '#e05040'); SFX.warn(); hint(opts.lane ? 'lane' : kind === 'etank' || kind === 'btank' ? 'etank' : 'vehicle');
+  if (!VEH[kind].boss && !opts.quiet) banner(kind === 'theli' ? 'TROOP HELICOPTER' : kind === 'apc' ? 'APC INBOUND' : opts.lane ? 'ARMOUR ON THE FAR ROAD' : 'ENEMY TANK', 2.2, '#e05040'); SFX.warn(); hint(opts.lane ? 'lane' : kind === 'etank' || kind === 'btank' ? 'etank' : 'vehicle');
   return v;
 }
 function vehiclesLoad() {
@@ -354,10 +384,11 @@ function drawVehicle(v) {
   const D = VEH[v.k], sx = Math.floor(v.x) - camI; if (sx < -D.sw || sx > VWZ + D.sw) return;
   const fr = D.frames > 2 ? Math.floor(v.fr) % D.frames : Math.floor(v.wp) % D.frames;
   const air = D.air, name = D.spr + (v.k === 'tank' || v.k === 'etank' ? '_' + fr : '_' + fr);
-  if (!air) shadow(sx, GY, D.hw * 0.8, 0.8);
+  if (!air) shadow(sx, v.lane ? v.y : groundAt(v.x), D.hw * 0.8, 0.8);
   ctx.save();
-  if (v.wreck) ctx.filter = 'brightness(0.38) saturate(0.4)'; else if (v.lane) ctx.filter = 'brightness(0.55) saturate(0.6)';
-  ctx.translate(sx, Math.round(air ? v.y - 36 : v.y - D.top - (v.lane ? 18 : 0))); if (!air) ctx.scale(v.face, 1);
+  if (!air && v.tilt) { const gy = Math.round(v.y); ctx.translate(sx, gy); ctx.rotate(v.tilt); ctx.translate(-sx, -gy); }
+  if (v.wreck) ctx.filter = 'brightness(0.38) saturate(0.4)'; else if (v.lane && !player.lane) ctx.filter = 'brightness(0.55) saturate(0.6)';
+  ctx.translate(sx, Math.round(air ? v.y - 36 : v.y - D.top)); if (!air) ctx.scale(v.face, 1);
   else { if (v.st === 'dying') ctx.rotate((v.spin || 0) * v.face * 0.35); ctx.scale(-v.face, 1); }
   const S = D.sw / 2, bob = (!air && !v.wreck && Math.abs(v.vx) > 8) ? ((Math.floor(v.wp * 2) % 2) ? 0 : -1) : 0;
   if (air) {
@@ -378,6 +409,8 @@ function drawVehicle(v) {
     spDraw(ctx, pre + '_turret', -S + 43, -5);
     if (v.occ) spDraw(ctx, 'crew', -S + 56, -17);
     if (v.warn > 0) { const m = vLocal(v, 83, 13); ctx.restore(); ctx.save(); ctx.fillStyle = '#ff5030'; ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time * 40); ctx.fillRect(Math.round(m.x - camI) - 2, Math.round(m.y) - 2, 4, 4); ctx.restore(); return; }
+  } else if (v.k === 'etruck') {
+    spDraw(ctx, name, -S, bob);
   } else if (v.k === 'apc') {
     spDraw(ctx, name, -S, 0);
     ctx.save(); ctx.translate(-S + 59, 7); ctx.rotate(v.aim); spDraw(ctx, 'apc_turret', -11, -7); ctx.restore();
@@ -406,6 +439,11 @@ function drawVehicleHUD() {                                                   //
   } else if (!player.dead) {
     for (const v of vehicles) if (v.team === 'p' && !v.dead && !v.occ && Math.abs(v.x - player.x) < VEH[v.k].hw + 22) {
       const t = (TOUCH ? 'TAP USE' : keyName('use') + '  DRIVE'), sx = Math.floor(v.x) - camX; text(c, t, sx - textW(t) / 2, Math.floor(v.y - VEH[v.k].top - 14 + Math.sin(time * 5) * 2), '#e8e0a8');
+    }
+    const p = player, nearV = vehicles.some(v => v.team === 'p' && !v.dead && !v.occ && Math.abs(v.x - p.x) < VEH[v.k].hw + 22);
+    if (!nearV && p.ground && (p.lane || (laneAt(p.x) && vehicles.some(v => v.lane && !v.dead)))) {
+      const t = (TOUCH ? 'USE' : keyName('use')) + (p.lane ? '  DROP DOWN' : '  FAR ROAD'), sx = Math.floor(p.x) - camX;
+      text(c, t, sx - textW(t) / 2, Math.floor(p.y - 62 + Math.sin(time * 5) * 1.5), p.lane ? '#c8c0a8' : '#e8e0a8');
     }
   }
   for (const v of vehicles) if (v.team === 'e' && !v.dead && v.x > camX && v.x < camX + VW) {                 // armour health

@@ -227,6 +227,9 @@ const HINTS = [
   ['vehicle', 'A VEHICLE. STAND NEXT TO IT AND PRESS [use] TO CLIMB IN'],
   ['drive',   'DRIVE INTO INFANTRY TO RUN THEM DOWN. PRESS [use] TO JUMP OUT'],
   ['etank',   'ENEMY TANK. BULLETS BARELY SCRATCH IT. USE GRENADES, A TANK OR AN AIRSTRIKE'],
+  ['convoy',  'FUEL TRUCKS ARE COMING THROUGH. DESTROY THEM ALL. ANY THAT GET PAST WILL CIRCLE BACK'],
+  ['laneRoad', 'ARMOUR ON THE FAR ROAD. HOP UP ONTO IT WITH USE TO SHOOT IT, OR HIT IT WITH BLASTS'],
+  ['laneStep', 'NO COVER UP HERE. YOUR ROUNDS REACH THE FAR ROAD NOW. USE AGAIN TO DROP DOWN'],
   ['lane',    'ARMOUR ON THE FAR ROAD. ONLY BLASTS REACH IT: GRENADES OR AN AIRSTRIKE'],
   ['vwreck',  'VEHICLE FAILING. [use] TO BAIL OUT BEFORE IT BLOWS'],
 ];
@@ -256,7 +259,7 @@ const WORLD = {
     platChance: 0.75, platWidths: [48, 64, 80], platElev: [26, 34, 44, 62, 78], platEnemyChance: 0.8,
     pieceWeights: [['none', 3], ['mines', 3], ['truck', 3], ['bridge', 2], ['strafe', 2]], pieceFrom: { bridge: 1, strafe: 1 },
     mineCount: [5, 8], mineGap: [20, 32],
-    v: { building: 0.3, train: 0.2, armor: 0.42, tankGift: 0.7, drop: 0.35, jeep: 0.5,
+    v: { hill: 0.45, building: 0.3, train: 0.2, armor: 0.42, tankGift: 0.7, drop: 0.35, jeep: 0.5,
          armorEarly: [['apc', 2], ['theli', 3]], armorLate: [['etank', 2], ['apc', 3], ['theli', 3], ['lanetank', 2]] },
   },
 };
@@ -271,8 +274,8 @@ const OPERATION = {
   gradeScale: 0.85, parScale: 0.85,       // grade thresholds and par time per stage, relative to the single mission
   segments: [3, 3, 4, 4],                 // objective segments by stage index
   entry: [620, 900], corridorEnd: 3800, extractX: 3940, boundJitter: 120,
-  segWeights: { clear: 5, defend: 2, destroy: 3, stealth: 2.5, demo: 2.5, hunt: 2 },
-  segFrom: { stealth: 0, demo: 1, hunt: 1 },          // first stage index each type can appear
+  segWeights: { clear: 5, defend: 2, destroy: 3, stealth: 2.5, demo: 2.5, hunt: 2, convoy: 2 },
+  segFrom: { stealth: 0, demo: 1, hunt: 1, convoy: 1 },          // first stage index each type can appear
   objText: {
     reach: ['ADVANCE TO THE ROAD', 'MOVE UP TO THE LINE', 'PUSH INTO THE VILLAGE', 'CROSS THE BRIDGE'],
     clear: ['CLEAR THE ROADBLOCK', 'SECURE THE RUINS', 'CLEAR THE CHECKPOINT', 'TAKE THE COMPOUND', 'CLEAR THE STREET'],
@@ -280,10 +283,11 @@ const OPERATION = {
     destroy: ['DESTROY THE SUPPLY CACHES', 'BLOW THE AMMO STORES', 'SABOTAGE THE DEPOT'],
     stealth: ['SLIP PAST THE CAMP UNSEEN', 'INFILTRATE THE OUTPOST', 'SNEAK THROUGH THE YARD'],
     demo: ['PLANT CHARGES ON THE BUNKERS', 'RIG THE BRIDGE ABUTMENTS', 'MINE THE AMMO DUMP'],
+    convoy: ['STOP THE FUEL CONVOY', 'AMBUSH THE CONVOY', 'HALT THE SUPPLY TRUCKS'],
     hunt: ['ELIMINATE THE OFFICER', 'TAKE OUT THE COMMANDER', 'FIND AND KILL THE CAPTAIN'],
     extract: 'REACH THE EXTRACTION POINT', arena: 'REACH THE COMMAND POST',
   },
-  score: { reach: 300, clear: 500, defend: 800, destroy: 650, stealth: 700, demo: 900, hunt: 800 },
+  score: { reach: 300, clear: 500, defend: 800, destroy: 650, stealth: 700, demo: 900, hunt: 800, convoy: 900 },
   defend: { r: 90, secs: 20, perStage: 2.5, every: 5.5, maxAlive: 6 },
   targets: { count: [3, 4], hp: 45, score: 120, label: 'TARGET DESTROYED', color: '#e05040', bob: 2, barrelBesideChance: 0.5 },
   density: { base: 4, perStage: 1.1, perPx: 0.0055, intro: [1, 2], weights: { clear: 1, defend: 0.6, destroy: 0.9, stealth: 0.8, demo: 0.9, hunt: 0.7 }, crouch: 0.35, gap: 56 },

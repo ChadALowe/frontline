@@ -284,7 +284,7 @@ const LEVEL_CLASSIC = {
     ['sandbags', 760], ['barrel', 980], ['barrel', 997, false, { explosive: true }],
     ['crate', 1070], ['barrel', 1160, false, { explosive: true }], ['barrier', 1250],
     ['crate', 1420], ['crate', 1452], ['crate', 1434, true], ['sandbags', 1520], ['barrel', 1620, false, { explosive: true }], ['wire', 1760],
-    ['sandbags', 1880], ['hedgehog', 2010], ['crate', 2120], ['barrel', 2152, false, { explosive: true }],
+    ['sandbags', 1880], ['hedgehog', 2010], ['barrel', 2232, false, { explosive: true }],
     ['barrier', 2290], ['crate', 2430], ['sandbags', 2520],
     ['crate', 2780], ['crate', 2810], ['crate', 2795, true], ['barrel', 2870, false, { explosive: true }],
     ['barrel', 3160, false, { explosive: true }], ['sandbags', 3300], ['barrier', 3480], ['barrel', 3420, false, { explosive: true }], ['wire', 3745], ['hedgehog', 3830],
@@ -305,8 +305,10 @@ const LEVEL_CLASSIC = {
     { x: 2230, w: 64, e: 44, s: 'scaf', lad: 1 }, { x: 3150, w: 48, e: 34, s: 'slab', lad: 0 },
   ],
   pits: [{ x0: 3560, x1: 3710 }],
-  events: [{ t: 'strafe', x: 2050 }, { t: 'theli', x: 1250, side: 'right' }, { t: 'apc', x: 2600, side: 'right' }, { t: 'etank', x: 3250, side: 'right' }, { t: 'drop', x: 900 }, { t: 'drop', x: 2400 }, { t: 'mate', x: 420 }],
+  events: [{ t: 'strafe', x: 2050 }, { t: 'theli', x: 1250, side: 'right' }, { t: 'apc', x: 2600, side: 'right' }, { t: 'etank', x: 3250, side: 'right' }, { t: 'drop', x: 900 }, { t: 'drop', x: 2400 }, { t: 'mate', x: 420 }, { t: 'lanetank', x: 2380, side: 'right' }],
   vehicles: [['jeep', 230, 'p'], ['tank', 1850, 'p']],
+  hills: [{ x: 1286, w: 126, h: 20 }, { x: 2040, w: 176, h: 32 }],
+  lanes: [{ x0: 2300, x1: 3450 }],
 };
 
 let LEVEL = LEVEL_CLASSIC;                  // swapped for a generated level in operation and daily modes
@@ -613,8 +615,9 @@ function damagePlayer(d, dir, self) {
     if (p.stance !== 'stand') p.stance = 'stand';
   }
 }
-function supportY(x, hw, y) {      // highest surface under feet
-  let best = pitAt(x) ? GY + PIT_DEPTH : GY;
+function supportY(x, hw, y, lane) {      // highest surface under feet
+  if (lane) return GY - LANE_DY;
+  let best = pitAt(x) ? GY + PIT_DEPTH : groundAt(x);
   for (const b of boxes) if (x + hw > b.x && x - hw < b.x + b.w && y <= b.y + 2 && b.y < best) best = b.y;
   if (time >= dropUntil) for (const q of plats) if (x + hw > q.x && x - hw < q.x + q.w && y <= q.y + 2 && q.y < best) best = q.y;   // one-way: land from above only
   return best;
@@ -642,7 +645,7 @@ function updatePlayer(dt) {
   if (actHit('prone')) goStance(p.stance === 'prone' ? 'crouch' : 'prone');
   if (actHit('reload')) startReload();
   // jump
-  if (act('jump')) { if (!p.jheld) p.jbuf = 0.13; p.jheld = true; } else { p.jheld = false; if (p.vy < -90) p.vy *= 0.55; }
+  if (act('jump')) { if (!p.jheld) p.jbuf = 0.13; p.jheld = true; } else { p.jheld = false; if (p.vy < -90 && !p.laneHop) p.vy *= 0.55; }
   p.jbuf -= dt; p.coyote = p.ground ? 0.09 : p.coyote - dt;
   if (p.jbuf > 0 && !p.trans) {
     if (p.slideT > 0) p.slideT = 0;
@@ -703,6 +706,7 @@ function updatePlayer(dt) {
   const ox = p.x;
   p.x += p.vx * dt;
   for (const b of boxes) {
+    if (p.lane) break;
     if (p.y > b.y + 1 && p.x + hw > b.x && p.x - hw < b.x + b.w) {
       if (ox <= b.x + b.w / 2) p.x = b.x - hw; else p.x = b.x + b.w + hw;
       p.vx = 0;
@@ -714,7 +718,8 @@ function updatePlayer(dt) {
   const wasGround = p.ground, oy = p.y;
   p.vy += 780 * dt; if (p.vy > 520) p.vy = 520;
   p.y += p.vy * dt;
-  const sup = supportY(p.x, hw, oy);
+  const sup = supportY(p.x, hw, oy, p.lane && !(p.laneHop && p.vy < 0));
+  if (wasGround && p.vy >= 0 && p.y < sup && sup - p.y < 7) p.y = sup;            // stay planted walking down a slope
   if (p.y >= sup) {
     if (!wasGround && p.vy > 160) { p.land = 0.24; SFX.land(); dust(p.x, sup, p.vy > 300); shake = Math.max(shake, p.vy > 360 ? 1.5 : 0.6); }
     p.y = sup; p.vy = 0; p.ground = true;
@@ -788,7 +793,7 @@ function firePlayer() {
   for (let i = 0; i < st.pel; i++) {
     const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off + aimPitch;
     const life = st.range * (st.pel > 1 ? rand(0.75, 1.1) : 1);
-    bullets.push({ x: mz.x, y: mz.y, vx: Math.cos(a) * st.speed * p.face, vy: Math.sin(a) * st.speed, owner: 'p', heavy: st.kick >= HANDLING.hitStop.heavyKick, dmg: st.dmg * playerDamageMult(), life, trail: st.pel > 1 ? 6 : 12, pierce: st.pierce, q: st.quiet });
+    bullets.push({ lane: p.lane || 0, x: mz.x, y: mz.y, vx: Math.cos(a) * st.speed * p.face, vy: Math.sin(a) * st.speed, owner: 'p', heavy: st.kick >= HANDLING.hitStop.heavyKick, dmg: st.dmg * playerDamageMult(), life, trail: st.pel > 1 ? 6 : 12, pierce: st.pierce, q: st.quiet });
     stats.shots++;
   }
   p.recoil = Math.min(RECOIL.max, p.recoil + kick * RECOIL.perKick);
@@ -900,8 +905,8 @@ function updateBullets(dt) {
     const n = Math.max(1, Math.ceil(sp * dt / 3));
     for (let i = 0; i < n && bl.life > 0; i++) {
       bl.x += bl.vx * dt / n; bl.y += bl.vy * dt / n;
-      if (bl.y >= GY) { bl.life = 0; spark(bl.x, GY - 1); dust(bl.x, GY); break; }
-      for (const b of boxes) if (bl.x > b.x && bl.x < b.x + b.w && bl.y > b.y) { bl.life = 0; if (b.prop) coverImpact(b.prop, bl); else spark(bl.x, bl.y); if (Math.random() < 0.4) SFX.impact(); if (b.prop) hitProp(b.prop, bl); break; }
+      const gy = bl.lane ? GY : groundAt(bl.x); if (bl.y >= gy) { bl.life = 0; spark(bl.x, gy - 1); dust(bl.x, gy); break; }
+      if (!bl.lane) for (const b of boxes) if (bl.x > b.x && bl.x < b.x + b.w && bl.y > b.y) { bl.life = 0; if (b.prop) coverImpact(b.prop, bl); else spark(bl.x, bl.y); if (Math.random() < 0.4) SFX.impact(); if (b.prop) hitProp(b.prop, bl); break; }
       if (bl.life <= 0) break;
       if (bl.owner === 'p') nearMissEnemies(bl); else if (!bl.supp && !player.dead) nearMissPlayer(bl);
       if (bl.owner === 'p') {
@@ -926,7 +931,7 @@ function updateBullets(dt) {
     }
     bl.life -= dt;
   }
-  bullets = bullets.filter(b => b.life > 0 && b.x > camX - 60 && b.x < camX + VW + 60);
+  bullets = bullets.filter(b => b.life > 0 && b.x > camX - 60 && b.x < camX + VWZ + 60);
 }
 function stepGrenade(g, dt) {                             // shared by real grenades and the aim preview
   const oy = g.y, B = GRENADE.wallBounce, F = GRENADE.floorDamp;
@@ -979,7 +984,7 @@ function nadePreview() {                                  // dotted arc up to th
 function updatePickups(dt) {
   for (const k of pickups) {
     k.t += dt; k.vy += 600 * dt; k.y += k.vy * dt;
-    if (k.y >= GY) { k.y = GY; k.vy = 0; }
+    if (k.y >= groundAt(k.x)) { k.y = groundAt(k.x); k.vy = 0; }
     if (!player.dead && Math.abs(k.x - player.x) < 14 && k.t > 0.4) {
       k.dead = true; SFX.pickup();
       const txt = applyPickup(k);
@@ -1120,22 +1125,7 @@ function drawWorld() {
   }
   drawVehicles();
   // player
-  if (!player.veh) {
-    const p = player, x = Math.floor(p.x) - camI;
-    shadow(x, supportY(p.x, 6, p.y), playerStanceNow() === 'prone' ? 18 : 8, p.ground ? 1 : clamp(1 - (supportY(p.x, 6, p.y) - p.y) / 60, 0.2, 1));
-    const fr = playerFrame();
-    heldKick = p.kickPx || 0;
-    const sw = p.swapT > 0 ? Math.sin(Math.PI * (1 - p.swapT / 0.4)) : 0;
-    heldTilt = -(p.kickPx || 0) * 0.03 + sw * 0.45 + aimPitch; heldDy = sw * 3 + (p.land > 0 ? p.land * 8 : 0);
-    drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun); heldKick = 0; heldTilt = 0; heldDy = 0;
-    if (!p.dead && p.ground && (p.nadeAim !== null || (p.throwAnim && p.throwAnim.t / p.throwAnim.dur < THROW_REL))) {   // grenade in the throwing hand
-      const f = META.player.frames[fr], pt = framePoint('player', fr, p, f.hx, f.hy), gx = Math.round(pt.x) - camI, gy = Math.round(pt.y);
-      ctx.fillStyle = '#0b0a07'; ctx.fillRect(gx - 2, gy - 3, 4, 5); ctx.fillStyle = '#4a5530'; ctx.fillRect(gx - 1, gy - 2, 2, 3);
-      ctx.fillStyle = '#7a8450'; ctx.fillRect(gx - 1, gy - 2, 1, 1); ctx.fillStyle = '#c9a24a'; ctx.fillRect(gx, gy - 4, 1, 1);
-    }
-    if (p.gst.laser && !p.dead && state === 'play') drawLaser();
-    if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
-  }
+  if (!player.veh && !player.lane) drawPlayerSprite();
   for (const g of grenades) if (g.land !== undefined) drawBlastMarker(g);
   drawShells();
   drawSystemsWorld();
@@ -1224,7 +1214,7 @@ function traceBeam(o, maxD) {                                       // where a r
   let x = o.x, y = o.y;
   for (let d = 3; d < maxD; d += 2) {
     x = o.x + dx * d; y = o.y + dy * d;
-    if (y >= GY) break;
+    if (y >= groundAt(x)) break;
     let stop = false;
     for (const b of boxes) if (x > b.x && x < b.x + b.w && y > b.y) { stop = true; break; }
     if (!stop) for (const e of enemies) if (!e.dead && inBox(x, y, enemyBox(e))) { stop = true; break; }
@@ -1238,13 +1228,29 @@ function drawLaser() {
   let x = o.x, y = o.y, stop = false;
   for (let d = 3; d < 260 && !stop; d += 1) {
     x = o.x + dx * d; y = o.y + dy * d;
-    if (y >= GY) stop = true;
+    if (y >= groundAt(x)) stop = true;
     for (const b of boxes) if (!stop && x > b.x && x < b.x + b.w && y > b.y) stop = true;
     for (const e of enemies) if (!stop && !e.dead && inBox(x, y, enemyBox(e))) stop = true;
     if (!stop && boss.active && !boss.dead && inBox(x, y, bossBox())) stop = true;
     if (!stop && d % 5 === 0) { ctx.fillStyle = 'rgba(255,70,50,.6)'; ctx.fillRect(Math.round(x - camI), Math.round(y), 1, 1); }
   }
   ctx.fillStyle = '#ff7a5a'; ctx.fillRect(Math.round(x - camI) - 1, Math.round(y) - 1, 2, 2);
+}
+function drawPlayerSprite() {
+  const p = player, x = Math.floor(p.x) - camI;
+  const sy = supportY(p.x, 6, p.y, p.lane && !p.laneHop); shadow(x, sy, playerStanceNow() === 'prone' ? 18 : 8, p.ground ? 1 : clamp(1 - (sy - p.y) / 60, 0.2, 1));
+  const fr = playerFrame();
+  heldKick = p.kickPx || 0;
+  const sw = p.swapT > 0 ? Math.sin(Math.PI * (1 - p.swapT / 0.4)) : 0;
+  heldTilt = -(p.kickPx || 0) * 0.03 + sw * 0.45 + aimPitch; heldDy = sw * 3 + (p.land > 0 ? p.land * 8 : 0);
+  drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun); heldKick = 0; heldTilt = 0; heldDy = 0;
+  if (!p.dead && p.ground && (p.nadeAim !== null || (p.throwAnim && p.throwAnim.t / p.throwAnim.dur < THROW_REL))) {   // grenade in the throwing hand
+    const f = META.player.frames[fr], pt = framePoint('player', fr, p, f.hx, f.hy), gx = Math.round(pt.x) - camI, gy = Math.round(pt.y);
+    ctx.fillStyle = '#0b0a07'; ctx.fillRect(gx - 2, gy - 3, 4, 5); ctx.fillStyle = '#4a5530'; ctx.fillRect(gx - 1, gy - 2, 2, 3);
+    ctx.fillStyle = '#7a8450'; ctx.fillRect(gx - 1, gy - 2, 1, 1); ctx.fillStyle = '#c9a24a'; ctx.fillRect(gx, gy - 4, 1, 1);
+  }
+  if (p.gst.laser && !p.dead && state === 'play') drawLaser();
+  if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
 }
 function shadow(x, y, w, a = 1) {
   ctx.fillStyle = `rgba(10,8,6,${(0.35 * a).toFixed(2)})`;

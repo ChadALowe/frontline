@@ -401,7 +401,7 @@ function updateSniper(e, dt, onScreen, ad) {
   }
 }
 function enemyGround(e, dt, prevX) {                                // climb low props, get stopped by tall ones, fall off edges
-  let top = pitAt(e.x) ? GY + PIT_DEPTH : GY;
+  let top = pitAt(e.x) ? GY + PIT_DEPTH : groundAt(e.x);
   for (const b of boxes) if (e.x + ENEMY_STEP.hw > b.x && e.x - ENEMY_STEP.hw < b.x + b.w && b.y < top) top = b.y;
   for (const q of plats) if (e.x + ENEMY_STEP.hw > q.x && e.x - ENEMY_STEP.hw < q.x + q.w && e.y <= q.y + 2 && q.y < top) top = q.y;
   if (e.y - top > ENEMY_STEP.max) { e.x = prevX; e.vx = 0; return; }
@@ -653,7 +653,7 @@ function objTextBase() {
   if (o.type === 'destroy') return o.text + '  ' + targetsLeft() + ' LEFT';
   if (o.type === 'clear') return o.text + '  ' + objRemaining(o) + ' LEFT';
   if (o.type === 'defend') return o.text + '  ' + Math.max(0, Math.ceil(o.secs - mission.defendT)) + 'S';
-  if (o.type === 'stealth' || o.type === 'demo' || o.type === 'hunt') return worldObjText(o);
+  if (['stealth', 'demo', 'hunt', 'vboss', 'convoy'].includes(o.type)) return worldObjText(o);
   return o.text;
 }
 function saveCheckpoint() {
@@ -671,8 +671,8 @@ function completeObjective() {
 function spawnFlanker(type) { spawnEnemy(camX - 36, type, 1); }
 function updateObjectives(dt) {
   const o = curObj(), p = player; if (!o || p.dead) return;
-  if (['stealth', 'demo', 'hunt', 'vboss'].includes(o.type)) {
-    if (o.type !== 'stealth' && o.type !== 'vboss') for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
+  if (['stealth', 'demo', 'hunt', 'vboss', 'convoy'].includes(o.type)) {
+    if (o.type !== 'stealth' && o.type !== 'vboss' && o.type !== 'convoy') for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
     if (worldObjective(o, dt)) completeObjective();
     return;
   }
@@ -869,7 +869,7 @@ function drawSniperLaser(e) {
   let end = 520;
   for (let d = 4; d < 520; d += 2) {
     const x = m.x + dx * d, y = m.y + dy * d;
-    if (y >= GY || boxes.some(b => x > b.x && x < b.x + b.w && y > b.y) || inBox(x, y, pb)) { end = d; break; }
+    if (y >= groundAt(x) || boxes.some(b => x > b.x && x < b.x + b.w && y > b.y) || inBox(x, y, pb)) { end = d; break; }
   }
   const k = s.t / S.aimTime, step = s.locked ? 1 : 3;
   ctx.fillStyle = s.locked ? 'rgba(255,60,40,.95)' : `rgba(255,90,60,${(0.25 + 0.5 * k).toFixed(2)})`;
