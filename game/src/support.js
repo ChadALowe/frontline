@@ -61,9 +61,11 @@ function updateDrops(dt) {
   drops = drops.filter(d => !d.got);
 }
 // ------------------------------------------------------------------------ squad ----
+let mateJoined = false;
 function spawnMate() {
   const e = newEnemy(camX - 24, 'stand', 0, 'rifle'); e.gun = player.gun; e.alert = false; e.hp = e.hpMax = SUPPORT.mate.hp; e.face = 1; e.mate = true; e.vx = 0; e.cdMate = 0.8; e.burstN = 0; e.burstT = 0;
-  mate = e; banner('SQUADMATE JOINED', 1.8, '#b8d070');
+  if (!mateJoined) { mateJoined = true; banner('SQUADMATE JOINED', 1.8, '#b8d070'); } else parts.push({ kind: 'label', x: e.x + 30, y: GY - 60, txt: 'SQUADMATE BACK', life: 1.4 });
+  mate = e;
 }
 function updateMate(dt) {
   const M = SUPPORT.mate, p = player;

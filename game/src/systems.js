@@ -54,7 +54,25 @@ function slowFactor(dt) { if (slowT > 0) { slowT -= dt; return slowScale; } retu
 let streakMsg = null, bannerMsg = null;
 function addScore(n) { stats.score += Math.round(n * DIFF().score); }
 function hitMark(x, y, kill) { parts.push({ kind: 'hitm', x, y, life: kill ? FEEDBACK.killLife : FEEDBACK.hitLife, max: kill ? FEEDBACK.killLife : FEEDBACK.hitLife, kill }); }
-function banner(txt, secs = 2.2, col = '#e8d8b0') { bannerMsg = { txt, t: secs, max: secs, col }; }
+// one message channel: a single centre banner at a time, queued; threat warnings (red) jump the queue
+let bannerQ = [];
+const MSG = { gap: 0.25, maxQ: 3, controlsSecs: 6, controlsPlays: 3 };
+function bannerPrio(col) { return /^#e0(5|6)/.test(col) ? 2 : 1; }
+function banner(txt, secs = 2.2, col = '#e8d8b0') {
+  const m = { txt, t: secs, max: secs, col, prio: bannerPrio(col) };
+  if (bannerMsg && bannerMsg.txt === txt) { bannerMsg.t = Math.max(bannerMsg.t, secs * 0.6); return; }
+  if (bannerQ.some(q => q.txt === txt)) return;
+  if (!bannerMsg) { bannerMsg = m; streakMsg = null; return; }
+  if (m.prio > bannerMsg.prio && bannerMsg.max - bannerMsg.t > 0.6) { bannerMsg = m; return; }   // a threat warning cuts in
+  bannerQ.push(m); bannerQ.sort((a, b) => b.prio - a.prio);
+  while (bannerQ.length > MSG.maxQ) bannerQ.pop();
+}
+let bannerGap = 0;
+function updateBanners(dt) {
+  if (bannerMsg && (bannerMsg.t -= dt) <= 0) { bannerMsg = null; bannerGap = MSG.gap; }
+  if (!bannerMsg && bannerQ.length && (bannerGap -= dt) <= 0) { bannerMsg = bannerQ.shift(); streakMsg = null; }
+}
+function controlsShowing() { return state === 'play' && PROFILE.controlsSeen !== undefined && PROFILE.controlsSeen <= MSG.controlsPlays && time - stats.start < MSG.controlsSecs; }
 function onKill(e, how) {
   const T = e.T, F = FEEDBACK;
   stats.byType[e.type] = (stats.byType[e.type] || 0) + 1;
@@ -67,7 +85,7 @@ function onKill(e, how) {
   if (how.barrel) { pts += SCORE.barrelKill; stats.barrelKills++; }
   if (how.nade) stats.nadeKills++;
   addScore(pts);
-  if (stats.streak >= 2) streakMsg = { txt: F.streakNames[Math.min(stats.streak, F.streakNames.length - 1)], t: F.streakShow, max: F.streakShow };
+  if (stats.streak >= 2 && !bannerMsg) streakMsg = { txt: F.streakNames[Math.min(stats.streak, F.streakNames.length - 1)], t: F.streakShow, max: F.streakShow };
   hitMark(e.x, e.y - 30, true);
   if (how.head && how.dist > F.slowmo.longHead.range) slowmo(F.slowmo.longHead.scale, F.slowmo.longHead.secs);
 }
@@ -84,7 +102,7 @@ function hintText(id) {
 }
 function updateHints(dt) {
   if (hintCur) { hintCur.t -= dt; if (hintCur.t <= 0) hintCur = null; }
-  if (!hintCur && hintQ.length) { hintCur = hintQ.shift(); PROFILE.seen[hintCur.id] = 1; saveProfile(); }
+  if (!hintCur && hintQ.length && !bannerMsg && !controlsShowing()) { hintCur = hintQ.shift(); PROFILE.seen[hintCur.id] = 1; saveProfile(); }
 }
 
 // ========================================================= player extras =====
@@ -639,7 +657,7 @@ function pickWeather() {
 }
 function missionInit() {
   mission = { i: 0, defendT: 0, waveT: 0, flank: {}, lives: DIFF().lives, weather: pickWeather(), committed: false, killsAtStart: PROFILE.kills, result: null, preview: null, gateHint: 0 };
-  cp = null; decals = []; fuses = []; waves = []; hintQ = []; hintCur = null; streakMsg = null; bannerMsg = null; timeScale = 1; slowT = 0;
+  cp = null; decals = []; fuses = []; waves = []; hintQ = []; hintCur = null; streakMsg = null; bannerMsg = null; bannerQ = []; bannerGap = 0; PROFILE.controlsSeen = (PROFILE.controlsSeen || 0) + 1; timeScale = 1; slowT = 0;
   weatherInit(); banner(MISSION.name, 2.4, '#c07a50');
 }
 function systemsReset() {
@@ -828,7 +846,7 @@ function systemsUpdate(dt) {
   runUpdate(dt); updateShove(dt); updateFuses(dt); updateWaves(dt); updateObjectives(dt); updateWeather(dt);
   hintTriggers(); updateHints(dt);
   if (streakMsg && (streakMsg.t -= dt) <= 0) streakMsg = null;
-  if (bannerMsg && (bannerMsg.t -= dt) <= 0) bannerMsg = null;
+  updateBanners(dt);
 }
 
 // ======================================================== world overlays =====
@@ -947,7 +965,7 @@ function drawSystemsHUD() {
     c.globalAlpha = a; c.fillStyle = 'rgba(8,9,11,.78)'; c.fillRect(cx - (w >> 1), 44, w, 13);
     c.fillStyle = '#9ab04a'; c.fillRect(cx - (w >> 1), 44, w, 1); text(c, t, cx - (textW(t) >> 1), 48, '#f0e8c8'); c.globalAlpha = 1;
   }
-  if (streakMsg) {
+  if (streakMsg && !bannerMsg) {
     const a = Math.min(1, streakMsg.t / 0.5), t = streakMsg.txt;
     c.globalAlpha = a; text(c, t, cx - (textW(t, 2) >> 1), 66, '#f0c860', 2, '#1a120c'); c.globalAlpha = 1;
   }

@@ -18,7 +18,7 @@ meta = {k: json.loads((OUT / f"{k}.meta.json").read_text()) for k in ("player", 
 meta["weapons"] = json.loads((OUT / "weapons.meta.json").read_text())
 meta["sp"] = json.loads((OUT / "setpieces.meta.json").read_text())
 # game code = weapons data + core game + loadout UI, concatenated in one script scope
-src = "\n".join((ROOT / "game" / "src" / f).read_text(encoding="utf8") for f in ("weapons.js", "config.js", "game.js", "ui.js", "systems.js", "operation.js", "world.js", "vehicles.js", "support.js", "warfx.js"))
+src = "\n".join((ROOT / "game" / "src" / f).read_text(encoding="utf8") for f in ("weapons.js", "config.js", "game.js", "ui.js", "systems.js", "operation.js", "world.js", "vehicles.js", "support.js", "warfx.js", "director.js"))
 tpl = (ROOT / "game" / "src" / "template.html").read_text(encoding="utf8")
 html = tpl.replace("/*DATA*/", "window.ASSETS=" + json.dumps(assets) + ";\nwindow.META=" + json.dumps(meta) + ";").replace("/*GAME*/", src)
 (ROOT / "game" / "index.html").write_text(html, encoding="utf8")

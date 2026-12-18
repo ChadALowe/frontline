@@ -1362,10 +1362,12 @@ function drawHUD() {
     const s = 'CONTACT - HEAVY GUNNER', a = Math.min(1, msgT);
     hctx.globalAlpha = a; text(hctx, s, VW / 2 - textW(s, 2) / 2, 60, '#e8c080', 2); hctx.globalAlpha = 1;
   }
-  if (time - stats.start < 7 && state === 'play') {
+  if (controlsShowing()) {
+    hctx.globalAlpha = clamp(MSG.controlsSecs - (time - stats.start), 0, 1);
     const lines = TOUCH ? ['LEFT THUMB - DRAG TO MOVE, PUSH FAR TO SPRINT', 'RIGHT THUMB - FIRE  JUMP  CROUCH  PRONE  RELOAD', 'SWAP GUN  -  NADE  -  GEAR (CHANGE ATTACHMENTS)']
       : ['A D MOVE   SHIFT SPRINT   SPACE JUMP', 'S CROUCH / SLIDE   C PRONE   J FIRE   R RELOAD', 'Q SWAP   HOLD G GRENADE   B STEADY   TAB GEAR   ESC PAUSE'];
     lines.forEach((l, i) => text(hctx, l, VW / 2 - textW(l) / 2, 46 + i * 9, '#d8d0b8'));
+    hctx.globalAlpha = 1;
   }
   drawSystemsHUD();
   if (state === 'dead' || state === 'win') drawEnd();

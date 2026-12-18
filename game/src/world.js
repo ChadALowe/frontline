@@ -40,7 +40,7 @@ function worldLoad() {                                          // called from r
     pits.push(pit);
   }
   for (const e of (LEVEL.events || [])) evts.push({ t: e.t, x: e.x, side: e.side, done: false });
-  hillsLoad(); lanesLoad(); structLoad(); vehiclesLoad(); supportLoad(); warLoad();
+  directorLoad(); mateJoined = false; hillsLoad(); lanesLoad(); structLoad(); vehiclesLoad(); supportLoad(); warLoad();
 }
 function worldPostSpawn() {                                     // after enemies exist: rooftop positions, officers, stealth flags
   LEVEL.enemies.forEach((t, i) => {
@@ -315,9 +315,9 @@ function worldObjText(o) {
 
 // ------------------------------------------------------------------- update ----
 function worldUpdate(dt) {                                      // once per frame, after the player and enemies moved
-  laneUpdate(dt);
+  laneUpdate(dt); directorUpdate(dt);
   vehiclesUpdate(dt); supportUpdate(dt); warUpdate(dt); updatePits(dt); updateMines(dt); updateFires(dt); updateHeli(dt);
-  for (const ev of evts) if (!ev.done && player.x > ev.x && !player.dead) { ev.done = true; if (ev.t === 'strafe' && !heli) startStrafe(); else if (ev.t === 'lanetank' && lanes.length) { hint('laneRoad'); spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); } else if (ev.t === 'lanetank' && !lanes.length) spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); else if (['etank', 'apc', 'theli'].includes(ev.t)) spawnVehicleEvent(ev.t, ev.side || 'right'); else if (ev.t === 'drop') spawnDrop(clamp(player.x + player.face * 90, camX + 40, camX + VW - 40)); else if (ev.t === 'mate' && !mate) spawnMate(); }
+  for (const ev of evts) if (!ev.done && player.x > ev.x && !player.dead) { ev.done = true; if (ev.t === 'strafe') directorBig(() => { if (!heli) startStrafe(); }); else if (ev.t === 'lanetank') directorBig(() => { if (lanes.length) hint('laneRoad'); spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); }); else if (['etank', 'apc', 'theli'].includes(ev.t)) directorBig(() => spawnVehicleEvent(ev.t, ev.side || 'right')); else if (ev.t === 'drop') directorDrop(() => spawnDrop(clamp(player.x + player.face * 90, camX + 40, camX + VW - 40))); else if (ev.t === 'mate' && !mate) spawnMate(); }
   if (ladders.length && !player.dead && ladders.some(l => Math.abs(l.x - player.x) < 130)) hint('ladder');
   for (const e of enemies) if (e.elev && !e.dead && !(e.y < GY - 1)) e.elev = 0;
 }
