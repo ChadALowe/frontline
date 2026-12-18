@@ -95,6 +95,8 @@ const PROPS = {
   sandbags: { impact: 'sand', hp: 110, drop: 0,    debris: ['#8a7a58', '#6a5e42', '#4a4030'] },
   barrel:   { impact: 'spark', hp: 18,  drop: 0,    debris: ['#4a4e52', '#6a6e72', '#2a2c30'] },
   explosiveBarrelHp: 5,
+  truck: { impact: 'spark', hp: 36, drop: 0, debris: ['#3a4228', '#5a6a3a', '#2a2c30'], blast: { radius: 120, damage: 64 } },
+  mine:  { impact: 'spark', hp: 1,  drop: 0, debris: ['#4b5832', '#222a16'], blast: { radius: 46, damage: 40 } },
   damageFrom: { p: 1, e: 0.15, b: 0.15 },   // bullet damage scale by owner
   blastScale: 1.4,                           // prop damage per point of explosion damage
   barrel: { radius: 74, damage: 46, chainDelay: [0.1, 0.28], bossScale: 0.6, smoke: 0.12 },
@@ -214,6 +216,12 @@ const HINTS = [
   ['boss',    'THE COMMANDER TELEGRAPHS HIS BIG ATTACKS. WATCH FOR THE WARNING'],
   ['pickup',  'WALK OVER DROPS TO COLLECT THEM'],
   ['target',  'RED MARKERS ARE TARGETS. SHOOT THEM OR BLOW THEM UP'],
+  ['ladder',  'PRESS [jump] AT A LADDER TO CLIMB, [crouch] TO GO DOWN. HOLD [crouch] ON A PLATFORM TO DROP'],
+  ['bridge',  'THE BRIDGE IS GIVING WAY. KEEP RUNNING'],
+  ['mine',    'MINES AHEAD. SHOOT OR GRENADE THEM, OR JUMP OVER'],
+  ['gunship', 'GUNSHIP. GET BEHIND COVER, OR SHOOT IT DOWN'],
+  ['stealth', 'STAY LOW AND UNSEEN. SUPPRESSED SHOTS DO NOT RAISE THE ALARM'],
+  ['plant',   'HOLD [peek] TO PLANT THE CHARGE'],
 ];
 
 // ============================================ operation / daily modes ========
@@ -224,6 +232,23 @@ const MODES = {
     classic: 'THE HAND BUILT MISSION, DUSKFALL',
     operation: 'A RANDOM RUN OF LINKED STAGES. HEALTH AND AMMO CARRY OVER, PICK AN UPGRADE AFTER EACH STAGE, DIE AND THE RUN ENDS',
     daily: 'ONE GENERATED MISSION WITH A BOSS. EVERYONE GETS THE SAME LAYOUT TODAY. TRY TO BEAT YOUR BEST SCORE',
+  },
+};
+// ---------------------------------------- world features: platforms, set pieces, mission types
+const WORLD = {
+  climbSpeed: 56, ladderGrab: 7, dropHold: 0.4,
+  aim: { range: 330, minDiff: 14, maxPitch: 0.85 },                       // vertical aim assist toward enemies on another level
+  bridge: { delay: 0.35, front: 105, respawn: 3.5, fallDmg: 24, width: 150 },
+  mine: { trigger: 6 },
+  truck: { burn: 9 },
+  heli: { hp: 60, speed: 220, alt: 108, fireEvery: 0.045, dmg: 10, ahead: 84, passes: 2, warn: 1.5, score: 400, bulletSpeed: 520, bodyMult: 1 },
+  stealth: { sight: { stand: 135, crouch: 85, prone: 48 }, hear: 28, detect: 0.7, bonus: 400, reinforce: 3 },
+  demo: { plantTime: 2.4, range: 22, fuse: 24, bonus: 300, radius: 96, damage: 80, sites: 3 },
+  hunt: { hpMult: 1.6, bonus: 400 },
+  gen: {                                                                  // generator: structures and set pieces per segment
+    platChance: 0.75, platWidths: [48, 64, 80], platElev: [26, 34, 44, 62, 78], platEnemyChance: 0.8,
+    pieceWeights: [['none', 3], ['mines', 3], ['truck', 3], ['bridge', 2], ['strafe', 2]], pieceFrom: { bridge: 1, strafe: 1 },
+    mineCount: [5, 8], mineGap: [20, 32],
   },
 };
 const OPERATION = {
@@ -237,18 +262,22 @@ const OPERATION = {
   gradeScale: 0.85, parScale: 0.85,       // grade thresholds and par time per stage, relative to the single mission
   segments: [3, 3, 4, 4],                 // objective segments by stage index
   entry: [620, 900], corridorEnd: 3800, extractX: 3940, boundJitter: 120,
-  segWeights: { clear: 5, defend: 2, destroy: 3 },
+  segWeights: { clear: 5, defend: 2, destroy: 3, stealth: 2.5, demo: 2.5, hunt: 2 },
+  segFrom: { stealth: 0, demo: 1, hunt: 1 },          // first stage index each type can appear
   objText: {
     reach: ['ADVANCE TO THE ROAD', 'MOVE UP TO THE LINE', 'PUSH INTO THE VILLAGE', 'CROSS THE BRIDGE'],
     clear: ['CLEAR THE ROADBLOCK', 'SECURE THE RUINS', 'CLEAR THE CHECKPOINT', 'TAKE THE COMPOUND', 'CLEAR THE STREET'],
     defend: ['HOLD THE RADIO POST', 'DEFEND THE BEACON', 'HOLD THE RELAY'],
     destroy: ['DESTROY THE SUPPLY CACHES', 'BLOW THE AMMO STORES', 'SABOTAGE THE DEPOT'],
+    stealth: ['SLIP PAST THE CAMP UNSEEN', 'INFILTRATE THE OUTPOST', 'SNEAK THROUGH THE YARD'],
+    demo: ['PLANT CHARGES ON THE BUNKERS', 'RIG THE BRIDGE ABUTMENTS', 'MINE THE AMMO DUMP'],
+    hunt: ['ELIMINATE THE OFFICER', 'TAKE OUT THE COMMANDER', 'FIND AND KILL THE CAPTAIN'],
     extract: 'REACH THE EXTRACTION POINT', arena: 'REACH THE COMMAND POST',
   },
-  score: { reach: 300, clear: 500, defend: 800, destroy: 650 },
+  score: { reach: 300, clear: 500, defend: 800, destroy: 650, stealth: 700, demo: 900, hunt: 800 },
   defend: { r: 90, secs: 20, perStage: 2.5, every: 5.5, maxAlive: 6 },
   targets: { count: [3, 4], hp: 45, score: 120, label: 'TARGET DESTROYED', color: '#e05040', bob: 2, barrelBesideChance: 0.5 },
-  density: { base: 4, perStage: 1.1, perPx: 0.0055, intro: [1, 2], weights: { clear: 1, defend: 0.6, destroy: 0.9 }, crouch: 0.35, gap: 56 },
+  density: { base: 4, perStage: 1.1, perPx: 0.0055, intro: [1, 2], weights: { clear: 1, defend: 0.6, destroy: 0.9, stealth: 0.8, demo: 0.9, hunt: 0.7 }, crouch: 0.35, gap: 56 },
   enemyWeights: [                         // [type, first stage, weight at first stage, extra weight per stage]
     ['rifle', 0, 6, 0], ['rusher', 0, 1.2, 0.8], ['armor', 1, 1.2, 0.8], ['sniper', 1, 0.8, 0.25],
   ],

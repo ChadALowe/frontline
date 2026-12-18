@@ -183,6 +183,7 @@ const SFX = {
   sup() { sNoise({ freq: 700, gain: 0.22, decay: 0.03, dur: 0.14 }); sTone({ freq: 110, slide: 55, gain: 0.18, decay: 0.04, dur: 0.1 }); sNoise({ type: 'highpass', freq: 4000, gain: 0.05, decay: 0.01, dur: 0.04 }); },
   pump() { sNoise({ type: 'bandpass', freq: 900, gain: 0.3, decay: 0.03, delay: 0.18, dur: 0.1 }); sNoise({ type: 'bandpass', freq: 1500, gain: 0.3, decay: 0.03, delay: 0.3, dur: 0.1 }); },
   shellin() { sNoise({ type: 'bandpass', freq: 1900, gain: 0.2, decay: 0.02, dur: 0.05 }); sTone({ freq: 700, wave: 'square', gain: 0.03, decay: 0.03, dur: 0.06 }); },
+  rotor(v) { sNoise({ type: 'lowpass', freq: 220, gain: 0.2 * v, decay: 0.06, dur: 0.12 }); },
   clink() { sTone({ freq: rand(3600, 4800), wave: 'triangle', gain: 0.025, decay: 0.03, dur: 0.08 }); },
   step(v = 1) { sNoise({ type: 'bandpass', freq: rand(250, 400), q: 1.2, gain: 0.09 * v, decay: 0.025, dur: 0.1 }); },
   click() { sNoise({ type: 'highpass', freq: 3000, gain: 0.18, decay: 0.012, dur: 0.05 }); },
@@ -256,6 +257,10 @@ const PROP_DEF = {
   barrier: { w: 40, h: 22, top: 1, solid: true },
   hedgehog: { w: 28, h: 22, top: 0, solid: false },
   wire: { w: 60, h: 16, top: 0, solid: false },
+  truck: { w: 66, h: 32, top: 4, solid: true },
+  mine: { w: 11, h: 7, top: 0, solid: false },
+  minesign: { w: 16, h: 24, top: 0, solid: false },
+  site: { w: 18, h: 6, top: 0, solid: false },
 };
 let props = [], boxes = [];
 function addProp(type, x, onTop, opts) {
@@ -263,9 +268,9 @@ function addProp(type, x, onTop, opts) {
   let base = GY, under = null;
   if (onTop) { const b = boxes.find(b => x + d.w / 2 > b.x && x + d.w / 2 < b.x + b.w); if (b) { base = b.y + 1; under = b.prop; } }
   const p = { type, x, y: base - d.h, w: d.w, h: d.h, stackedOn: under };
-  if (opts && opts.explosive) p.explosive = true;
+  if ((opts && opts.explosive) || type === 'truck' || type === 'mine') p.explosive = true;
   const cfg = PROPS[type];
-  p.hpMax = p.explosive ? PROPS.explosiveBarrelHp : (cfg && cfg.hp) || 0; p.hp = p.hpMax;
+  p.hpMax = (p.explosive && type === 'barrel') ? PROPS.explosiveBarrelHp : (cfg && cfg.hp) || (p.explosive ? PROPS.explosiveBarrelHp : 0); p.hp = p.hpMax;
   if (opts && opts.target) { p.target = true; p.hpMax = p.hp = OPERATION.targets.hp; }
   props.push(p);
   if (d.solid) boxes.push({ x: x + 1, y: p.y + d.top, w: d.w - 2, h: GY - (p.y + d.top), prop: p });
@@ -281,16 +286,25 @@ const LEVEL_CLASSIC = {
     ['sandbags', 1880], ['hedgehog', 2010], ['crate', 2120], ['barrel', 2152, false, { explosive: true }],
     ['barrier', 2290], ['crate', 2430], ['sandbags', 2520],
     ['crate', 2780], ['crate', 2810], ['crate', 2795, true], ['barrel', 2870, false, { explosive: true }],
-    ['barrel', 3160, false, { explosive: true }], ['sandbags', 3300], ['barrier', 3480], ['barrel', 3420, false, { explosive: true }], ['wire', 3700], ['hedgehog', 3830],
+    ['barrel', 3160, false, { explosive: true }], ['sandbags', 3300], ['barrier', 3480], ['barrel', 3420, false, { explosive: true }], ['wire', 3745], ['hedgehog', 3830],
     ['sandbags', 4080], ['barrel', 4230],
+    ['minesign', 2574], ['mine', 2594], ['mine', 2620], ['mine', 2648], ['mine', 2674], ['minesign', 2700],
+    ['truck', 3085],
   ],
   enemies: [                                 // [x, kind, patrol, type]
     [520, 'stand', 20], [640, 'stand', 50], [815, 'crouch', 0],
     [1130, 'stand', 40], [1305, 'crouch', 0], [1450, 'stand', 0, 'rusher'], [1580, 'stand', 30, 'armor'], [1680, 'stand', 30], [1745, 'stand', 0, 'sniper'],
-    [1945, 'crouch', 0], [2245, 'stand', 30], [2345, 'crouch', 0], [2640, 'crouch', 0], [2660, 'stand', 30],
+    [1945, 'crouch', 0], [2245, 'stand', 30], [2345, 'crouch', 0], [2735, 'crouch', 0], [2760, 'stand', 30],
     [2960, 'stand', 40], [3060, 'stand', 30], [3250, 'stand', 0, 'sniper'], [3365, 'crouch', 0], [3450, 'stand', 30, 'armor'], [3535, 'crouch', 0],
-    [3610, 'stand', 30], [3700, 'stand', 0, 'rusher'],
+    [3750, 'stand', 30], [3790, 'stand', 0, 'rusher'],
+    [1040, 'stand', 0, 'rifle', 34], [1630, 'stand', 0, 'sniper', 62], [2260, 'stand', 0, 'rifle', 44], [3180, 'stand', 0, 'rifle', 34],
   ],
+  plats: [                                   // {x, w, e: height above ground, s: 'scaf'|'slab', lad: -1 left, 1 right, 2 both, 0 none}
+    { x: 1000, w: 64, e: 34, s: 'scaf', lad: 0 }, { x: 1600, w: 64, e: 62, s: 'slab', lad: -1 },
+    { x: 2230, w: 64, e: 44, s: 'scaf', lad: 1 }, { x: 3150, w: 48, e: 34, s: 'slab', lad: 0 },
+  ],
+  pits: [{ x0: 3560, x1: 3710 }],
+  events: [{ t: 'strafe', x: 2050 }],
 };
 
 let LEVEL = LEVEL_CLASSIC;                  // swapped for a generated level in operation and daily modes
@@ -377,8 +391,10 @@ function reset() {
   selectLevel();
   props = []; boxes = [];
   for (const [t, x, top, o] of LEVEL.props) addProp(t, x, top, o);
+  worldLoad();
   player = newPlayer();
   enemies = LEVEL.enemies.map(([x, k, p, t]) => newEnemy(x, k, p, t));
+  worldPostSpawn();
   bullets = []; parts = []; lights = []; pickups = []; grenades = [];
   { const bhp = Math.round(BOSS.hp * DIFF().bossHp * runMult('boss'));
     boss = { x: ARENA_L + 380, y: GY, face: -1, hp: bhp, max: bhp, active: false, st: 'wait', t: 0, phase: 0, stage: 0, acc: 0, accT: 0, stagCd: 0, dir: 1,
@@ -439,7 +455,12 @@ function gunPoint(key, frame, ent, lx, ly) {             // weapon-local point -
 }
 function muzzle(key, frame, ent) {
   if (key === 'boss') { const mm = META.weapons.minigun.muzzle; return gunPoint(key, frame, ent, mm[0], mm[1]); }
-  const m = gunMuzzleLocal(ent.gun); return gunPoint(key, frame, ent, m.x, m.y);
+  const m = gunMuzzleLocal(ent.gun), pt = gunPoint(key, frame, ent, m.x, m.y);
+  if (ent === player && aimPitch) {                       // the gun tilts toward enemies on another level: swing the muzzle about the grip
+    const pv = gunPoint(key, frame, ent, 0, 0), a = aimPitch * ent.face, c = Math.cos(a), sn = Math.sin(a), dx = pt.x - pv.x, dy = pt.y - pv.y;
+    return { x: pv.x + dx * c - dy * sn, y: pv.y + dx * sn + dy * c };
+  }
+  return pt;
 }
 function ejectOf(key, frame, ent) {
   if (key === 'boss') return gunPoint(key, frame, ent, -4, -4);
@@ -447,7 +468,7 @@ function ejectOf(key, frame, ent) {
 }
 function aimInfo() {                                     // player's muzzle + the world angle the gun points
   const p = player, fr = playerFrame(), f = META.player.frames[fr], mz = muzzle('player', fr, p);
-  return { x: mz.x, y: mz.y, a: p.face > 0 ? f.wa : Math.PI - f.wa };
+  return { x: mz.x, y: mz.y, a: p.face > 0 ? f.wa + aimPitch : Math.PI - f.wa - aimPitch };
 }
 
 // ============================================================ PARTICLES ====
@@ -588,8 +609,9 @@ function damagePlayer(d, dir, self) {
   }
 }
 function supportY(x, hw, y) {      // highest surface under feet
-  let best = GY;
+  let best = pitAt(x) ? GY + PIT_DEPTH : GY;
   for (const b of boxes) if (x + hw > b.x && x - hw < b.x + b.w && y <= b.y + 2 && b.y < best) best = b.y;
+  if (time >= dropUntil) for (const q of plats) if (x + hw > q.x && x - hw < q.x + q.w && y <= q.y + 2 && q.y < best) best = q.y;   // one-way: land from above only
   return best;
 }
 function updatePlayer(dt) {
@@ -599,6 +621,8 @@ function updatePlayer(dt) {
     p.deathT += dt; p.vx *= Math.pow(0.02, dt); p.x += p.vx * dt; return;
   }
   updatePlayerExtras(dt); regenStep(dt);
+  worldAimUpdate(dt);
+  if (worldPlayerClimb(dt)) return;
 
   const L = act('left'), R = act('right');
   const dir = (R ? 1 : 0) - (L ? 1 : 0);
@@ -703,6 +727,7 @@ function playerFrame() {
   const p = player, m = META.player;
   const F = (name, i) => { const a = anim(m, name); return a.from + clamp(i, 0, a.n - 1); };
   if (p.dead) { const a = anim(m, 'death'); return F('death', Math.floor(p.deathT * 1000 / a.ms)); }
+  if (p.climb) { const a = anim(m, 'climb'); return a.from + (((Math.floor(p.climbPh || 0) % a.n) + a.n) % a.n); }
   if (p.trans) { const a = anim(m, p.trans.name); let i = Math.floor(p.trans.t / p.trans.dur * a.n); if (p.trans.rev) i = a.n - 1 - i; return F(p.trans.name, i); }
   if (p.ground && (p.nadeAim !== null || p.throwAnim)) {
     const nm = p.throwAnim ? p.throwAnim.name : 'throw' + stanceSuf(p), a = anim(m, nm);
@@ -756,7 +781,7 @@ function firePlayer() {
   if (st.bipod && p.stance !== 'stand') kick *= 0.4;
   kick *= 1 - perkVal('steady');
   for (let i = 0; i < st.pel; i++) {
-    const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off;
+    const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off + aimPitch;
     const life = st.range * (st.pel > 1 ? rand(0.75, 1.1) : 1);
     bullets.push({ x: mz.x, y: mz.y, vx: Math.cos(a) * st.speed * p.face, vy: Math.sin(a) * st.speed, owner: 'p', heavy: st.kick >= HANDLING.hitStop.heavyKick, dmg: st.dmg * playerDamageMult(), life, trail: st.pel > 1 ? 6 : 12, pierce: st.pierce, q: st.quiet });
     stats.shots++;
@@ -840,7 +865,7 @@ function aimShot(fromX, fromY, owner, spd, err, dmg, key) {
   // clamp near-horizontal so shots read as aimed fire
   const fwd = Math.cos(a) >= 0 ? 0 : Math.PI;
   let rel = a - fwd; while (rel > Math.PI) rel -= 2 * Math.PI; while (rel < -Math.PI) rel += 2 * Math.PI;
-  rel = clamp(rel, -0.3, 0.3); a = fwd + rel;
+  rel = clamp(rel, -0.85, 0.85); a = fwd + rel;
   bullets.push({ x: fromX, y: fromY, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, owner, dmg, life: 1.4, trail: 9 });
 }
 function fireEnemy(e) {
@@ -1041,12 +1066,14 @@ function drawWorld() {
   layer(IMG.near, 0.62, GY - 136);
   // ground
   layer(IMG.ground, 1, GY - 6);
+  drawPits();
   // props
   for (const p of props) {
     const x = Math.floor(p.x) - camI; if (x < -70 || x > VW + 10) continue;
-    ctx.drawImage(IMG[p.type], x, p.y);
+    if (IMG[p.type]) ctx.drawImage(IMG[p.type], x, p.y);
   }
   drawPropExtras();
+  drawPlats(); drawSpProps();
   // pickups
   for (const k of pickups) {
     const x = Math.floor(k.x) - camI, y = Math.floor(k.y);
@@ -1090,7 +1117,7 @@ function drawWorld() {
     const fr = playerFrame();
     heldKick = p.kickPx || 0;
     const sw = p.swapT > 0 ? Math.sin(Math.PI * (1 - p.swapT / 0.4)) : 0;
-    heldTilt = -(p.kickPx || 0) * 0.03 + sw * 0.45; heldDy = sw * 3 + (p.land > 0 ? p.land * 8 : 0);
+    heldTilt = -(p.kickPx || 0) * 0.03 + sw * 0.45 + aimPitch; heldDy = sw * 3 + (p.land > 0 ? p.land * 8 : 0);
     drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, false, undefined, p.gun); heldKick = 0; heldTilt = 0; heldDy = 0;
     if (!p.dead && p.ground && (p.nadeAim !== null || (p.throwAnim && p.throwAnim.t / p.throwAnim.dur < THROW_REL))) {   // grenade in the throwing hand
       const f = META.player.frames[fr], pt = framePoint('player', fr, p, f.hx, f.hy), gx = Math.round(pt.x) - camI, gy = Math.round(pt.y);
@@ -1131,6 +1158,7 @@ function drawWorld() {
     ctx.fillStyle = pl ? '#fff2c0' : '#ffb080';
     pline(ctx, x - ux * 4, y - uy * 4, x, y);
   }
+  drawWorldOver();
   drawParts(false);
   drawNight();
   // lighting (additive, stepped rings so it stays pixel-crisp)
@@ -1381,7 +1409,7 @@ function step(dt) {
       }
       for (const e of enemies) updateEnemy(e, dt);
       updateBoss(dt); updateBullets(dt); updateGrenades(dt); updatePickups(dt); updateParts(dt);
-      if (state === 'play') systemsUpdate(dt);
+      if (state === 'play') { worldUpdate(dt); systemsUpdate(dt); }
     }
     if (state === 'play' && player.dead && player.deathT > 1.6) { state = 'dead'; endT = 0; stats.time = time - stats.start; mission.preview = summarize(false); if (!canRespawn()) finishMission(false); }
     if (state === 'win' && !stats.time) stats.time = time - stats.start;
@@ -1402,7 +1430,7 @@ function step(dt) {
 }
 function present() {
   document.body.classList.toggle('menu', state !== 'play');
-  drawWorld(); drawHUD();
+  drawWorld(); drawHUD(); if (state === 'play' && mission) drawWorldHUD();
   // present: whole-world sub-pixel scroll + shake, HUD on top
   const k = S * DPR;
   const sx = (Math.random() - 0.5) * shake * SETTINGS.shake, sy = (Math.random() - 0.5) * shake * SETTINGS.shake;

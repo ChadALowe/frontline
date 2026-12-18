@@ -7,4 +7,5 @@ OUT=art/out
 "$A" -b --script-param out=$OUT --script art/rig.lua
 "$A" -b --script-param out=$OUT --script art/env.lua
 "$A" -b --script-param out=$OUT --script art/weapons.lua
+"$A" -b --script-param out=$OUT --script art/setpieces.lua
 python build.py

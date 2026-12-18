@@ -601,6 +601,16 @@ add("throw", 12, 62, throwAnim(STAND, 1.0, 0))
 add("throwcrouch", 12, 62, throwAnim(CROUCH, 0.6, 0))
 add("throwprone", 12, 62, throwAnim(PRONE, 0.3, 1))
 
+-- ladder climb: both hands free, hand-over-hand, knees alternate; rifle slung low
+add("climb", 8, 70, function(t)
+  local a = 2 * pi * t
+  local l1, l2 = math.max(0, sin(a)), math.max(0, sin(a + pi))
+  return copy(STAND, { py = STAND.py - 0.6 * abs(sin(a)), lean = 0.08, hx = 2.6, hy = -5.2, ha = -0.12,
+    rx = -1.5, ry = 7.5, ra = 1.35,
+    nhw = 1, nhx = 7.5, nhy = -8.5 + 5.5 * sin(a), fhw = 1, fhx = 6.0, fhy = -8.5 + 5.5 * sin(a + pi),
+    nax = 49.5, nay = 58.6 - 5.0 * l1, nfa = -0.15 * l1, fax = 46.5, fay = 58.6 - 5.0 * l2, ffa = -0.15 * l2, mag = "in" })
+end)
+
 -- pump-action rack (hand slides the fore-end back then forward)
 local function pumpAnim(BASE)
   return function(t)

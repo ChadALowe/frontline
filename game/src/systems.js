@@ -298,10 +298,11 @@ function breakProp(p) {
   if (cfg.drop && !p.target && Math.random() < cfg.drop * DIFF().drops) spawnPickup(['ammo', 'med', 'armor', 'nade'][(Math.random() * 4) | 0], c.x, 0);
 }
 function detonateProp(p) {
-  const c = propCenter(p), B = PROPS.barrel;
+  const c = propCenter(p), B = (PROPS[p.type] && PROPS[p.type].blast) || PROPS.barrel;
   removeProp(p);
   decals.push({ x: c.x, y: GY });
   explode(c.x, GY - 6, B.radius, B.damage, 'world');
+  if (p.type === 'truck') truckExtras(c);
 }
 function damageProp(p, dmg) {
   if (!p.hpMax || p.dead) return;
@@ -337,7 +338,7 @@ function drawPropExtras() {                                                // sc
   }
   for (const p of props) {
     const x = Math.floor(p.x) - camI; if (x < -70 || x > VW + 10) continue;
-    if (p.explosive) {
+    if (p.explosive && p.type === 'barrel') {
       ctx.fillStyle = PROPS.stripe[0]; ctx.fillRect(x + 1, p.y + 7, p.w - 2, 6);
       ctx.fillStyle = PROPS.stripe[1]; for (let i = 0; i < p.w - 2; i += 4) ctx.fillRect(x + 1 + i, p.y + 7 + ((i >> 2) % 2) * 3, 2, 3);
     }
@@ -371,6 +372,7 @@ function spawnEnemy(x, type, face, opts = {}) {
   enemies.push(e); return e;
 }
 function wake(e, quiet) {
+  if (e.stealth && !e.dead) { raiseAlarm(e); return; }
   if (e.alert || e.dead) return;
   e.alert = true; e.cd = rand(0.5, 1.0);
   if (e.kind === 'stand' && e.T.crouches && Math.random() < 0.35) e.wantCrouch = true;
@@ -399,8 +401,9 @@ function updateSniper(e, dt, onScreen, ad) {
   }
 }
 function enemyGround(e, dt, prevX) {                                // climb low props, get stopped by tall ones, fall off edges
-  let top = GY;
+  let top = pitAt(e.x) ? GY + PIT_DEPTH : GY;
   for (const b of boxes) if (e.x + ENEMY_STEP.hw > b.x && e.x - ENEMY_STEP.hw < b.x + b.w && b.y < top) top = b.y;
+  for (const q of plats) if (e.x + ENEMY_STEP.hw > q.x && e.x - ENEMY_STEP.hw < q.x + q.w && e.y <= q.y + 2 && q.y < top) top = q.y;
   if (e.y - top > ENEMY_STEP.max) { e.x = prevX; e.vx = 0; return; }
   if (top < e.y) e.y = Math.max(top, e.y - ENEMY_STEP.rise * dt);
   else if (top > e.y) e.y = Math.min(top, e.y + ENEMY_STEP.fall * dt);
@@ -414,7 +417,8 @@ function updateEnemy(e, dt) {
   e.flinch = Math.max(0, e.flinch - dt); e.meleeCd -= dt;
   if (e.shoutT > 0) { e.shoutT -= dt; if (e.shoutT <= 0) { wake(e, true); if (onScreen) parts.push({ kind: 'label', x: e.x, y: e.y - 56, txt: AI.shoutLabel, life: 0.7 }); } }
   const sees = T.snipe ? T.range : 230;
-  if (!e.alert && !p.dead && (ad < sees && sign(dx) === e.face || ad < 120 || e.hp < e.hpMax) && onScreen) wake(e);
+  if (e.stealth && !e.alert) stealthSense(e, dt, onScreen);
+  if (!e.alert && !p.dead && (e.stealth ? e.hp < e.hpMax : (ad < sees && sign(dx) === e.face || ad < 120 || e.hp < e.hpMax)) && onScreen) wake(e);
   if (e.trans) { e.trans.t += dt; if (e.trans.t >= e.trans.dur) { e.stance = e.trans.to; e.trans = null; } e.vx = 0; }
   else if (e.wantCrouch && !e.reload && e.stance === 'stand') {
     e.wantCrouch = false; const a = anim(META.enemy, 'stand2crouch');
@@ -649,6 +653,7 @@ function objTextBase() {
   if (o.type === 'destroy') return o.text + '  ' + targetsLeft() + ' LEFT';
   if (o.type === 'clear') return o.text + '  ' + objRemaining(o) + ' LEFT';
   if (o.type === 'defend') return o.text + '  ' + Math.max(0, Math.ceil(o.secs - mission.defendT)) + 'S';
+  if (o.type === 'stealth' || o.type === 'demo' || o.type === 'hunt') return worldObjText(o);
   return o.text;
 }
 function saveCheckpoint() {
@@ -666,6 +671,11 @@ function completeObjective() {
 function spawnFlanker(type) { spawnEnemy(camX - 36, type, 1); }
 function updateObjectives(dt) {
   const o = curObj(), p = player; if (!o || p.dead) return;
+  if (['stealth', 'demo', 'hunt'].includes(o.type)) {
+    if (o.type !== 'stealth') for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
+    if (worldObjective(o, dt)) completeObjective();
+    return;
+  }
   for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
   if (o.type === 'reach') { if (p.x >= o.x) completeObjective(); }
   else if (o.type === 'clear') { if (p.x > o.zone[0] - 80 && objRemaining(o) === 0) completeObjective(); }
@@ -695,6 +705,7 @@ function respawn() {
   p.guns = clone2(cp.guns); loadSlot(p, cp.cur); p.nades = Math.max(cp.nades, 1);
   p.hp = Math.max(cp.hp, p.hpMax * MISSION.checkpointHp); p.shield = cp.shield; p.x = cp.x; p.invuln = MISSION.respawnInvuln;
   bullets = []; grenades = []; waves = []; fuses = [];
+  worldOnRespawn();
   for (const e of enemies) if (!e.dead && Math.abs(e.x - cp.x) < MISSION.respawnClear) { e.alert = false; e.burst = 0; e.snipe = null; e.throwT = null; e.fleeing = false; }
   if (boss.active && !boss.dead) {
     boss.active = false; boss.hp = boss.max; boss.st = 'wait'; boss.stage = 0; boss.x = ARENA_L + 380; boss.vx = 0; boss.acc = 0; camLock = 0;

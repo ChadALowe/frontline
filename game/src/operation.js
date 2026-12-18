@@ -31,7 +31,8 @@ function genMission(run) {
 
   const types = []; let defends = 0;
   for (let i = 0; i < nSeg; i++) {
-    let t = weightedPick(r, Object.entries(O.segWeights));
+    let t = weightedPick(r, Object.entries(O.segWeights).filter(([k]) => st >= (O.segFrom[k] || 0)));
+    if (types.length && t === types[types.length - 1] && t !== 'clear') t = 'clear';          // no two of the same special type in a row
     if (t === 'defend' && defends) t = 'clear';
     if (t === 'defend') defends++;
     types.push(t);
@@ -60,6 +61,55 @@ function genMission(run) {
       if (put('crate', x, false, { target: true }) && r() < O.targets.barrelBesideChance) put('barrel', x + 34, false, { explosive: true });
     }
   });
+  // ---- demolition sites, set pieces (mines, fuel truck, collapsing bridge, gunship) and platforms
+  const G = WORLD.gen, plats = [], pits = [], events = [], extraEnemies = [], rnd = (a, b) => a + r() * (b - a), irnd = (a, b) => (rnd(a, b + 1)) | 0;
+  const reserve = (a, b) => { if (!fits(a, b - a)) return false; occ.push([a, b]); return true; };
+  types.forEach((t, i) => {
+    if (t !== 'demo') return;
+    const a = bounds[i], b = bounds[i + 1], n = WORLD.demo.sites;
+    for (let j = 0; j < n; j++) put('site', Math.round(a + 110 + (b - a - 380) * (j + 0.5) / n), false);
+  });
+  const platAt = (x, e, w, enemyType, ladder) => {
+    if (plats.some(q => x < q.x + q.w + 40 && x + w > q.x - 40)) return false;
+    if (pits.some(q => x < q.x1 + 30 && x + w > q.x0 - 30)) return false;
+    const lad = e > 38 ? (ladder || (r() < 0.5 ? -1 : 1)) : 0;
+    plats.push({ x, w, e, s: r() < 0.5 ? 'scaf' : 'slab', lad });
+    if (enemyType) extraEnemies.push([Math.round(x + w / 2 + (r() - 0.5) * (w - 24)), 'stand', 0, enemyType, e]);
+    return true;
+  };
+  types.forEach((t, i) => {
+    const a = bounds[i], b = bounds[i + 1];
+    if (t === 'defend') return;
+    if (t === 'hunt') {                                             // officer on a command platform, a sniper nest beside it
+      const ox = Math.round(b - 190 - r() * 120), e = G.platElev[2 + ((r() * 2) | 0)];
+      platAt(ox, e, 64, null, -1);
+      extraEnemies.push([ox + 32, 'stand', 0, 'armor', e, true]);
+      platAt(ox - 190, G.platElev[1], 48, 'sniper');
+      platAt(ox + 150, G.platElev[0], 48, 'rifle');
+      return;
+    }
+    // one set piece per segment
+    const pw = G.pieceWeights.filter(([k]) => st >= (G.pieceFrom[k] || 0));
+    const piece = t === 'stealth' || t === 'demo' ? 'none' : weightedPick(r, pw);
+    if (piece === 'mines') {
+      const n = irnd(G.mineCount[0], G.mineCount[1]); let x = Math.round(a + 240 + r() * Math.max(10, (b - a) - 560 - n * 30));
+      reserve(x - 46, x + n * 30 + 46); props.push(['minesign', x - 38, false]);
+      for (let j = 0; j < n; j++) { props.push(['mine', x, false]); x += irnd(G.mineGap[0], G.mineGap[1]); }
+      props.push(['minesign', x + 24, false]);
+    } else if (piece === 'truck') {
+      const x = Math.round(a + 260 + r() * Math.max(10, (b - a) - 560)); if (reserve(x - 14, x + 80)) props.push(['truck', x, false]);
+    } else if (piece === 'bridge') {
+      const w = WORLD.bridge.width, x0 = Math.round(a + 280 + r() * Math.max(10, (b - a) - 560 - w)); if (reserve(x0 - 36, x0 + w + 36)) pits.push({ x0, x1: x0 + w });
+    } else if (piece === 'strafe') {
+      events.push({ t: 'strafe', x: Math.round(a + 160 + r() * Math.max(10, (b - a) - 420)) });
+    }
+    // rooftop / scaffold with a shooter on it
+    if (r() < G.platChance) {
+      const w = G.platWidths[(r() * G.platWidths.length) | 0], e = G.platElev[(r() * G.platElev.length) | 0];
+      platAt(Math.round(a + 160 + r() * Math.max(10, (b - a) - 360)), e, w, r() < G.platEnemyChance ? (t !== 'stealth' && st >= 1 && r() < 0.3 ? 'sniper' : 'rifle') : null);
+    }
+  });
+
   const wl = L.weights.map(([t, w]) => [t, t === 'barrel' ? w * (mk('barrels') || 1) : w]);
   for (let x = L.start; x < 3900;) {
     const t = weightedPick(r, wl), w = PROP_DEF[t].w;
@@ -100,6 +150,8 @@ function genMission(run) {
     addEnemies(a + 50, b - 50, Math.max(1, Math.round((D.base + st * D.perStage + (b - a) * D.perPx) * D.weights[t] * (mut && mut.enemies ? mut.enemies : 1))));
   });
 
+  for (const t of extraEnemies) enemies.push(t);
+
   // ---- flankers that appear behind the player as the corridor is crossed
   const F = O.flankers, fn = Math.min(F.max, F.base + F.perStage * st) + mk('flankers'), flankers = [];
   for (let i = 0; i < fn; i++) {
@@ -107,7 +159,7 @@ function genMission(run) {
   }
 
   const name = O.names[run.mode] + run.name + (run.mode === 'operation' ? '  ' + (st + 1) + '/' + run.stages : '');
-  return { level: { props, enemies }, mission: Object.assign({}, MISSION_CLASSIC, { name, objectives, flankers, mutator: mut, weather: mut && mut.weather, stage: st, isFinal }) };
+  return { level: { props, enemies, plats, pits, events }, mission: Object.assign({}, MISSION_CLASSIC, { name, objectives, flankers, mutator: mut, weather: mut && mut.weather, stage: st, isFinal }) };
 }
 
 // -------------------------------------------------------------- run state ----
