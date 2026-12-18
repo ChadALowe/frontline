@@ -192,11 +192,11 @@ const DEFAULT_BIND = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], jump: ['Space', 'KeyW', 'ArrowUp'],
   crouch: ['KeyS', 'ArrowDown'], prone: ['KeyC', 'ControlLeft', 'KeyZ'], sprint: ['ShiftLeft', 'ShiftRight'],
   fire: ['KeyJ', 'KeyK'], reload: ['KeyR'], swap: ['KeyQ'], nade: ['KeyG'], steady: ['KeyB'], peek: ['KeyE'],
-  gear: ['Tab', 'KeyL'], pause: ['Escape', 'KeyP'], mute: ['KeyM'],
+  gear: ['Tab', 'KeyL'], pause: ['Escape', 'KeyP'], mute: ['KeyM'], use: ['KeyF'], strike: ['KeyV'],
 };
 const BIND_NAMES = {
   left: 'MOVE LEFT', right: 'MOVE RIGHT', jump: 'JUMP', crouch: 'CROUCH / SLIDE', prone: 'PRONE', sprint: 'SPRINT',
-  fire: 'FIRE', reload: 'RELOAD', swap: 'SWAP GUN', nade: 'GRENADE', steady: 'STEADY AIM', peek: 'PEEK OVER COVER', gear: 'GEAR', pause: 'PAUSE', mute: 'MUTE',
+  fire: 'FIRE', reload: 'RELOAD', swap: 'SWAP GUN', nade: 'GRENADE', steady: 'STEADY AIM', peek: 'PEEK OVER COVER', gear: 'GEAR', pause: 'PAUSE', mute: 'MUTE', use: 'DRIVE / EXIT VEHICLE', strike: 'CALL AIRSTRIKE',
 };
 const BIND_ALWAYS = { fire: ['Mouse'] };              // inputs that always work in addition to the bound key
 
@@ -222,6 +222,13 @@ const HINTS = [
   ['gunship', 'GUNSHIP. GET BEHIND COVER, OR SHOOT IT DOWN'],
   ['stealth', 'STAY LOW AND UNSEEN. SUPPRESSED SHOTS DO NOT RAISE THE ALARM'],
   ['plant',   'HOLD [peek] TO PLANT THE CHARGE'],
+  ['strike',  'AIRSTRIKE CALLED. BOMBS FALL AHEAD OF YOU. STAY BACK'],
+  ['drop',    'SUPPLY DROP. WALK OVER THE CRATE FOR HEALTH, AMMO AND AN AIRSTRIKE'],
+  ['vehicle', 'A VEHICLE. STAND NEXT TO IT AND PRESS [use] TO CLIMB IN'],
+  ['drive',   'DRIVE INTO INFANTRY TO RUN THEM DOWN. PRESS [use] TO JUMP OUT'],
+  ['etank',   'ENEMY TANK. BULLETS BARELY SCRATCH IT. USE GRENADES, A TANK OR AN AIRSTRIKE'],
+  ['lane',    'ARMOUR ON THE FAR ROAD. ONLY BLASTS REACH IT: GRENADES OR AN AIRSTRIKE'],
+  ['vwreck',  'VEHICLE FAILING. [use] TO BAIL OUT BEFORE IT BLOWS'],
 ];
 
 // ============================================ operation / daily modes ========
@@ -241,7 +248,7 @@ const WORLD = {
   bridge: { delay: 0.35, front: 105, respawn: 3.5, fallDmg: 24, width: 150 },
   mine: { trigger: 6 },
   truck: { burn: 9 },
-  heli: { hp: 60, speed: 220, alt: 108, fireEvery: 0.045, dmg: 10, ahead: 84, passes: 2, warn: 1.5, score: 400, bulletSpeed: 520, bodyMult: 1 },
+  heli: { hp: 70, speed: 220, alt: 130, fireEvery: 0.045, dmg: 10, ahead: 84, passes: 2, warn: 1.5, score: 400, bulletSpeed: 520, bodyMult: 1 },
   stealth: { sight: { stand: 135, crouch: 85, prone: 48 }, hear: 28, detect: 0.7, bonus: 400, reinforce: 3 },
   demo: { plantTime: 2.4, range: 22, fuse: 24, bonus: 300, radius: 96, damage: 80, sites: 3 },
   hunt: { hpMult: 1.6, bonus: 400 },
@@ -249,6 +256,8 @@ const WORLD = {
     platChance: 0.75, platWidths: [48, 64, 80], platElev: [26, 34, 44, 62, 78], platEnemyChance: 0.8,
     pieceWeights: [['none', 3], ['mines', 3], ['truck', 3], ['bridge', 2], ['strafe', 2]], pieceFrom: { bridge: 1, strafe: 1 },
     mineCount: [5, 8], mineGap: [20, 32],
+    v: { building: 0.3, train: 0.2, armor: 0.42, tankGift: 0.7, drop: 0.35, jeep: 0.5,
+         armorEarly: [['apc', 2], ['theli', 3]], armorLate: [['etank', 2], ['apc', 3], ['theli', 3], ['lanetank', 2]] },
   },
 };
 const OPERATION = {

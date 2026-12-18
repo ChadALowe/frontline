@@ -47,7 +47,11 @@ function genMission(run) {
     objectives.push(o);
   });
   objectives.push({ id: 'arena', type: 'reach', x: O.extractX, text: isFinal ? O.objText.arena : O.objText.extract, score: 400, endsStage: !isFinal });
-  if (isFinal) objectives.push(Object.assign({}, MISSION_CLASSIC.objectives.find(o => o.type === 'boss')));
+  if (isFinal) {                                                     // the final fight: the commander, a heavy tank or a gunship
+    const k = r();
+    if (k < 0.34) objectives.push(Object.assign({}, MISSION_CLASSIC.objectives.find(o => o.type === 'boss')));
+    else objectives.push({ id: 'boss', type: 'vboss', kind: k < 0.67 ? 'btank' : 'gboss', text: k < 0.67 ? 'DESTROY THE HEAVY TANK' : 'BRING DOWN THE GUNSHIP', score: 2500 });
+  }
 
   // ---- props: targets first, then cover scattered along the whole corridor
   const L = O.layout, props = [], occ = [];
@@ -110,6 +114,29 @@ function genMission(run) {
     }
   });
 
+  // ---- structures, armour, vehicles and support
+  const structs = [], vehicles = [], V = WORLD.gen.v;
+  types.forEach((t, i) => {
+    const a = bounds[i], b = bounds[i + 1], span = b - a;
+    if (t === 'stealth' || t === 'defend') return;
+    const roll = r();
+    if (roll < V.building && span > 520) {
+      const x = Math.round(a + 210 + r() * Math.max(10, span - 480));
+      if (!plats.some(q => x - 20 < q.x + q.w && x + 180 > q.x) && reserve(x - 14, x + 174)) { structs.push({ t: 'bld', x }); extraEnemies.push([x + 60, 'stand', 0, 'rifle', 74], [x + 104, 'stand', 0, r() < 0.5 ? 'sniper' : 'rifle', 146]); }
+    } else if (roll < V.building + V.train && st >= 1 && span > 760) {
+      const x = Math.round(a + 210 + r() * Math.max(10, span - 800));
+      if (!plats.some(q => x - 40 < q.x + q.w && x + 580 > q.x) && reserve(x - 40, x + 570)) { structs.push({ t: 'train', x, cars: ['loco', 'railcar', 'flatcar'] }); extraEnemies.push([x + 60, 'stand', 0, 'rifle', 64], [x + 250, 'stand', 0, 'rifle', 64], [x + 300, 'stand', 0, 'rusher', 64], [x + 450, 'stand', 0, 'rifle', 22]); }
+    }
+    if (t !== 'hunt' && r() < V.armor + st * 0.08) {
+      const kind = weightedPick(r, st >= 1 ? V.armorLate : V.armorEarly);
+      events.push({ t: kind, x: Math.round(a + 140 + r() * 200), side: 'right' });
+      if ((kind === 'etank' || kind === 'lanetank') && r() < V.tankGift) vehicles.push(['tank', Math.round(a + 60 + r() * 50), 'p']);
+    }
+    if (r() < V.drop) events.push({ t: 'drop', x: Math.round(a + span * (0.3 + r() * 0.4)) });
+  });
+  if (st === 0 || r() < V.jeep) vehicles.push(['jeep', entry + 70, 'p']);
+  if (st >= 1 || r() < 0.4) events.push({ t: 'mate', x: entry + 20 });
+
   const wl = L.weights.map(([t, w]) => [t, t === 'barrel' ? w * (mk('barrels') || 1) : w]);
   for (let x = L.start; x < 3900;) {
     const t = weightedPick(r, wl), w = PROP_DEF[t].w;
@@ -159,7 +186,7 @@ function genMission(run) {
   }
 
   const name = O.names[run.mode] + run.name + (run.mode === 'operation' ? '  ' + (st + 1) + '/' + run.stages : '');
-  return { level: { props, enemies, plats, pits, events }, mission: Object.assign({}, MISSION_CLASSIC, { name, objectives, flankers, mutator: mut, weather: mut && mut.weather, stage: st, isFinal }) };
+  return { level: { props, enemies, plats, pits, events, structs, vehicles }, mission: Object.assign({}, MISSION_CLASSIC, { vboss: objectives.some(o => o.type === 'vboss'), name, objectives, flankers, mutator: mut, weather: mut && mut.weather, stage: st, isFinal }) };
 }
 
 // -------------------------------------------------------------- run state ----

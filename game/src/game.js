@@ -3,7 +3,8 @@
 //  FRONTLINE — side-scrolling infantry game.  All art is generated in Aseprite
 //  (art/rig.lua, art/env.lua) and packed in by build.py.
 // =============================================================================
-const VW = 480, VH = 270, GY = 226;            // virtual resolution, ground line
+const VW = 480, VH = 270, GY = 226;
+const ZMIN = 0.68; let ZOOM = 1, VWZ = VW, VHZ = VH, ZY = 0;     // camera zoom: pulls back while driving            // virtual resolution, ground line
 const LEVEL_END = 4460, ARENA_L = 3980;
 const A = window.ASSETS, META = window.META;
 const COLS = 16;
@@ -11,7 +12,7 @@ const COLS = 16;
 // ----------------------------------------------------------------- canvases --
 const screen = document.getElementById('screen');
 const sctx = screen.getContext('2d');
-const world = document.createElement('canvas'); world.width = VW + 2; world.height = VH;
+const world = document.createElement('canvas'); world.width = Math.ceil(VW / ZMIN) + 4; world.height = Math.ceil(VH / ZMIN) + 2;
 const ctx = world.getContext('2d');
 const hud = document.createElement('canvas'); hud.width = VW; hud.height = VH;
 const hctx = hud.getContext('2d');
@@ -257,7 +258,7 @@ const PROP_DEF = {
   barrier: { w: 40, h: 22, top: 1, solid: true },
   hedgehog: { w: 28, h: 22, top: 0, solid: false },
   wire: { w: 60, h: 16, top: 0, solid: false },
-  truck: { w: 66, h: 32, top: 4, solid: true },
+  truck: { w: 119, h: 58, top: 7, solid: true },
   mine: { w: 11, h: 7, top: 0, solid: false },
   minesign: { w: 16, h: 24, top: 0, solid: false },
   site: { w: 18, h: 6, top: 0, solid: false },
@@ -304,7 +305,8 @@ const LEVEL_CLASSIC = {
     { x: 2230, w: 64, e: 44, s: 'scaf', lad: 1 }, { x: 3150, w: 48, e: 34, s: 'slab', lad: 0 },
   ],
   pits: [{ x0: 3560, x1: 3710 }],
-  events: [{ t: 'strafe', x: 2050 }],
+  events: [{ t: 'strafe', x: 2050 }, { t: 'theli', x: 1250, side: 'right' }, { t: 'apc', x: 2600, side: 'right' }, { t: 'etank', x: 3250, side: 'right' }, { t: 'drop', x: 900 }, { t: 'drop', x: 2400 }, { t: 'mate', x: 420 }],
+  vehicles: [['jeep', 230, 'p'], ['tank', 1850, 'p']],
 };
 
 let LEVEL = LEVEL_CLASSIC;                  // swapped for a generated level in operation and daily modes
@@ -521,6 +523,7 @@ function explode(x, y, dmgR = 52, dmg = 45, src = 'boss') {   // src: 'player' (
   expFlash = Math.max(expFlash, clamp(1 - dist / 260, 0, 1));
   if (dist < FX.ring.range && !player.dead) SFX.ring(1 - dist / FX.ring.range);
   if (dmgR <= 0) return;
+  vehBlast(x, y, dmgR, dmg, src);
   const BL = GRENADE.blast, oy = y - BL.originLift, k0 = stats.kills;
   if (!player.dead) {
     const f = blastFactor(x, oy, playerBox(), dmgR);
@@ -598,7 +601,9 @@ function startReload() {
   p.reload = { name, t: 0, dur: a.n * a.ms / 1000 * p.gst.rl * (1 - perkVal('quick')), ev: {} };
 }
 function damagePlayer(d, dir, self) {
-  const p = player; if (p.dead || state !== 'play' || p.invuln > 0) return;
+  const p = player; if (p.dead || state !== 'play') return;
+  if (p.veh && !p.veh.dead) { if (!self || d > 0) vehDamage(p.veh, d * 0.8); return; }
+  if (p.invuln > 0) return;
   d = applyDamageToPlayer(d, self);
   if (d <= 0) { p.noDmg = 0; hurtFlash = Math.max(hurtFlash, 0.15); SFX.impact(); return; }
   p.hp -= d; p.noDmg = 0; hurtFlash = 0.35; SFX.hurt(); shake = Math.max(shake, 2);
@@ -1046,30 +1051,33 @@ let camI = 0;
 function layer(img, par, y) {
   const w = img.width;
   let off = Math.floor(camX * par) % w; if (off < 0) off += w;
-  for (let x = -off; x < VW + 2; x += w) ctx.drawImage(img, x, y);
+  for (let x = -off; x < VWZ + 2; x += w) ctx.drawImage(img, x, y);
 }
 function drawWorld() {
   camI = Math.floor(camX);
-  ctx.drawImage(IMG.sky, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, -ZY);
+  if (ZY < 0) { ctx.fillStyle = SKY_TOP(); ctx.fillRect(0, ZY, VWZ + 2, -ZY + 1); }
+  for (let x = 0; x < VWZ + 2; x += IMG.sky.width) ctx.drawImage(IMG.sky, x, 0);
   layer(IMG.far, 0.08, GY - 170);
-  ctx.fillStyle = '#3a3443'; ctx.fillRect(0, GY - 41, VW + 2, 41);
+  ctx.fillStyle = '#3a3443'; ctx.fillRect(0, GY - 41, VWZ + 2, 41);
   // smoke plumes behind the ruins layer
   const midOff = camX * 0.3;
   for (const s of smoke) {
     const a = Math.min(1, s.life / 1.2) * (1 - s.life / s.max);
-    let x = s.x - midOff; x = ((x % 960) + 960) % 960; if (x > VW + 40) x -= 960;
+    let x = s.x - midOff; x = ((x % 960) + 960) % 960; if (x > VWZ + 40) x -= 960;
     ctx.fillStyle = `rgba(28,24,26,${(0.55 * a).toFixed(3)})`;
     disc(ctx, x, GY - 70 + s.y, s.r);
   }
   layer(IMG.mid, 0.3, GY - 168);
-  ctx.drawImage(hazeCanvas, 0, 0);
+  for (let x = 0; x < VWZ + 2; x += VW) ctx.drawImage(hazeCanvas, x, 0);
   layer(IMG.near, 0.62, GY - 136);
   // ground
+  if (state === 'play' || state === 'dead') drawWarBack();
   layer(IMG.ground, 1, GY - 6);
   drawPits();
   // props
   for (const p of props) {
-    const x = Math.floor(p.x) - camI; if (x < -70 || x > VW + 10) continue;
+    const x = Math.floor(p.x) - camI; if (x < -70 || x > VWZ + 10) continue;
     if (IMG[p.type]) ctx.drawImage(IMG[p.type], x, p.y);
   }
   drawPropExtras();
@@ -1097,7 +1105,7 @@ function drawWorld() {
   // dead enemies first, then living
   const order = enemies.slice().sort((a, b) => (b.dead ? 1 : 0) - (a.dead ? 1 : 0));
   for (const e of order) {
-    const x = Math.floor(e.x) - camI; if (x < -60 || x > VW + 60) continue;
+    const x = Math.floor(e.x) - camI; if (x < -60 || x > VWZ + 60) continue;
     shadow(x, e.y, 9);
     const fr = enemyFrame(e);
     const fade = e.dead && e.deathT > 25 ? Math.max(0, 1 - (e.deathT - 25) / 3) : 1;
@@ -1110,8 +1118,9 @@ function drawWorld() {
     drawChar(ctx, 'boss', fr, x, boss.y, boss.face, false, boss.dead && boss.deathT > 3 ? Math.max(0, 1 - (boss.deathT - 3)) : 1, { mini: Math.floor(boss.spin) });
     if (boss.flash > 0) drawChar(ctx, 'boss', fr, x, boss.y, boss.face, true, 0.7);
   }
+  drawVehicles();
   // player
-  {
+  if (!player.veh) {
     const p = player, x = Math.floor(p.x) - camI;
     shadow(x, supportY(p.x, 6, p.y), playerStanceNow() === 'prone' ? 18 : 8, p.ground ? 1 : clamp(1 - (supportY(p.x, 6, p.y) - p.y) / 60, 0.2, 1));
     const fr = playerFrame();
@@ -1128,6 +1137,7 @@ function drawWorld() {
     if (p.noDmg < 0.06 && !p.dead) drawChar(ctx, 'player', fr, x, Math.floor(p.y), p.face, true, 0.6);
   }
   for (const g of grenades) if (g.land !== undefined) drawBlastMarker(g);
+  drawShells();
   drawSystemsWorld();
   // grenade aim arc + charge meter
   if (player.nadeAim !== null && !player.dead) {
@@ -1160,6 +1170,7 @@ function drawWorld() {
   }
   drawWorldOver();
   drawParts(false);
+  if (state === 'play' || state === 'dead') drawWarFront();
   drawNight();
   // lighting (additive, stepped rings so it stays pixel-crisp)
   ctx.globalCompositeOperation = 'lighter';
@@ -1196,17 +1207,17 @@ function drawWorld() {
     }
   }
   for (const g of grenades) if (Math.floor(g.fuse * 10) % 2) { ctx.fillStyle = '#ff4020'; ctx.globalAlpha = 0.13; disc(ctx, Math.floor(g.x) - camI, g.y - 1, 8); ctx.globalAlpha = 0.2; disc(ctx, Math.floor(g.x) - camI, g.y - 1, 3); }
-  if (expFlash > 0) { ctx.fillStyle = '#ffe0b0'; ctx.globalAlpha = expFlash * 0.4; ctx.fillRect(0, 0, VW, VH); }
+  if (expFlash > 0) { ctx.fillStyle = '#ffe0b0'; ctx.globalAlpha = expFlash * 0.4; ctx.fillRect(0, ZY, VWZ, VHZ); }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   // foreground weeds (parallax > 1, dark)
-  layer(IMG.weeds, 1.25, VH - 26);
+  layer(IMG.weeds, 1.25, VHZ - 26);
   // ash & embers
   for (const a of ASH) {
     ctx.fillStyle = a.ember ? (Math.sin(a.s * 7) > 0 ? '#ffa050' : '#c05a30') : (a.d > 0.9 ? '#8a817a' : '#5e5753');
     ctx.fillRect(Math.floor(a.x), Math.floor(a.y), a.d > 1.05 ? 2 : 1, 1);
   }
   drawWeatherFront();
-  ctx.drawImage(vignette, 0, 0);
+  ctx.drawImage(vignette, 0, ZY, VWZ + 2, VHZ);
 }
 function traceBeam(o, maxD) {                                       // where a ray from the muzzle first hits something
   const dx = Math.cos(o.a), dy = Math.sin(o.a);
@@ -1396,7 +1407,7 @@ function step(dt) {
     if (state === 'play' && !player.dead && actHit('pause')) { openPause(); for (const c in P) delete P[c]; return; }
     if (state === 'play' && !player.dead && actHit('gear')) { uiOpen('gear'); for (const c in P) delete P[c]; return; }
     if (state === 'play' || state === 'dead' || state === 'win') {
-      updatePlayer(dt); advancePlayerPhase(dt);
+      if (player.veh && !player.dead) driveStep(dt); else { updatePlayer(dt); advancePlayerPhase(dt); }
       // footsteps on step frames
       const fr = playerFrame();
       if (fr !== player.lastFrame) {
@@ -1420,13 +1431,19 @@ function step(dt) {
   const look = p.gst ? p.gst.look * (Math.abs(p.vx) < 12 ? 1 : 0.4) : 0;
   const want = clamp(p.face * (60 + look) + p.vx * 0.35, -90 - look, 90 + look);
   camLook += (want - camLook) * (1 - Math.exp(-dt * 2.2));
-  let cx = p.x - VW / 2 + Math.round(camLook);
+  { const zt = player.veh ? (player.veh.k === 'tank' ? 0.72 : 0.8) : 1; ZOOM += (zt - ZOOM) * (1 - Math.exp(-dt * 2.2)); if (Math.abs(zt - ZOOM) < 0.002) ZOOM = zt; VWZ = Math.round(VW / ZOOM); VHZ = Math.round(VH / ZOOM); ZY = VH - VHZ; }
+  let cx = p.x - VWZ / 2 + Math.round(camLook);
   if (boss.active && !boss.dead || (boss.dead && camLock > 0)) camLock = Math.min(1, camLock + dt * 0.8);
   if (camLock > 0) cx = lerp(cx, ARENA_L, smoothstep(camLock));
-  camX = clamp(cx, 0, LEVEL_END - VW);
+  camX = clamp(cx, 0, LEVEL_END - VWZ);
   shake = Math.max(0, shake - dt * 10); hurtFlash = Math.max(0, hurtFlash - dt); msgT = Math.max(0, msgT - dt);
   updateAtmos(dt, camX - prevCam);
   for (const c in P) delete P[c];
+}
+let skyTop = null;
+function SKY_TOP() {
+  if (!skyTop) { const c = document.createElement('canvas'); c.width = 1; c.height = 1; const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.drawImage(IMG.sky, 0, 0, IMG.sky.width, 3, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; skyTop = `rgb(${d[0]},${d[1]},${d[2]})`; }
+  return skyTop;
 }
 function present() {
   document.body.classList.toggle('menu', state !== 'play');
@@ -1435,7 +1452,8 @@ function present() {
   const k = S * DPR;
   const sx = (Math.random() - 0.5) * shake * SETTINGS.shake, sy = (Math.random() - 0.5) * shake * SETTINGS.shake;
   sctx.fillStyle = '#000'; sctx.fillRect(0, 0, screen.width, screen.height);
-  sctx.drawImage(world, 0, 0, VW + 2, VH, Math.round((-(camX - camI) + sx) * k), Math.round(sy * k), Math.round((VW + 2) * k), Math.round(VH * k));
+  const kz = k * VW / VWZ;
+  sctx.drawImage(world, 0, 0, VWZ + 2, VHZ, Math.round((-(camX - camI) + sx) * kz), Math.round(sy * k), Math.round((VWZ + 2) * kz), Math.round(VH * k));
   sctx.drawImage(hud, 0, 0, VW, VH, 0, 0, Math.round(VW * k), Math.round(VH * k));
 }
 // test hook: advance the simulation deterministically (used for automated playtests)

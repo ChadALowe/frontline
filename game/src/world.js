@@ -39,7 +39,8 @@ function worldLoad() {                                          // called from r
     for (let x = pt.x0; x < pt.x1; x += 12) { const pl = { x, w: 12, y: GY, plank: true }; pit.planks.push(pl); plats.push(pl); }
     pits.push(pit);
   }
-  for (const e of (LEVEL.events || [])) evts.push({ t: e.t, x: e.x, done: false });
+  for (const e of (LEVEL.events || [])) evts.push({ t: e.t, x: e.x, side: e.side, done: false });
+  structLoad(); vehiclesLoad(); supportLoad(); warLoad();
 }
 function worldPostSpawn() {                                     // after enemies exist: rooftop positions, officers, stealth flags
   LEVEL.enemies.forEach((t, i) => {
@@ -58,12 +59,12 @@ function worldOnRespawn() {                                     // a fresh attem
     o.fuseT = null;
     for (const q of props) if (q.type === 'site' && q.x >= o.zone[0] && q.x <= o.zone[1]) { q.planted = false; q.plant = 0; }
   }
-  heli = null;
+  heli = null; vehiclesOnRespawn(); strikeRun = null; bombs = [];
 }
 
 // ---------------------------------------------------------- ladders / climb ----
 function ladderNear(x, y) {
-  for (const l of ladders) if (Math.abs(x - l.x) <= WORLD.ladderGrab && y >= l.y0 - 2 && y <= GY + 1) return l;
+  for (const l of ladders) if (Math.abs(x - l.x) <= WORLD.ladderGrab && y >= l.y0 - 2 && y <= (l.from || GY) + 1) return l;
   return null;
 }
 function standingOnPlat(p) { return plats.some(q => !q.plank && Math.abs(p.y - q.y) < 1.5 && p.x > q.x - 2 && p.x < q.x + q.w + 2); }
@@ -81,7 +82,7 @@ function worldPlayerClimb(dt) {                                 // returns true 
     const top = p.y <= l.y0 + 1.5;
     if ((!top && actHit('jump')) || (top && actHit('crouch'))) {
       p.climb = l; p.x = l.x; p.vx = 0; p.vy = 0; p.ground = false; p.climbPh = 0; p.rack = null; p.jheld = true;
-      if (top) p.y = l.y0 + 3; else p.y = GY - 1;
+      if (top) p.y = l.y0 + 3; else p.y = p.y - 1;
       hint('ladder'); SFX.bolt(); return true;
     }
     return false;
@@ -93,9 +94,10 @@ function worldPlayerClimb(dt) {                                 // returns true 
   p.y += mv * WORLD.climbSpeed * dt; p.climbPh += mv * dt * 6;
   if (mv && Math.floor(p.climbPh) !== Math.floor(p.climbPh - mv * dt * 6) && Math.random() < 0.5) SFX.step(0.5);
   if (p.y <= l.y0) {                                            // reached the top: step onto the deck
-    p.climb = null; p.x = l.plat.x + (l.dir < 0 ? 6 : l.plat.w - 6); p.y = l.y0; p.ground = true; p.vy = 0; return true;
+    p.climb = null; p.x = l.landX !== undefined ? l.landX : l.plat.x + (l.dir < 0 ? 6 : l.plat.w - 6); p.y = l.y0; p.ground = true; p.vy = 0; return true;
   }
-  if (p.y >= GY && mv >= 0) { p.y = GY; if (mv > 0) { p.climb = null; p.ground = true; } return true; }
+  const bot = l.from || GY;
+  if (p.y >= bot && mv >= 0) { p.y = bot; if (mv > 0) { p.climb = null; p.ground = true; } return true; }
   return true;
 }
 
@@ -159,7 +161,7 @@ function updatePits(dt) {
 // ------------------------------------------------------------ mines + truck ----
 function updateMines(dt) {
   for (const q of props) if (q.type === 'truck' && !q.dead)       // tall target: a standing shooter's rounds clear the cab, so count the whole silhouette
-    for (const b of bullets) if (b.owner === 'p' && b.life > 0 && b.y > GY - 46 && b.y <= q.y + 1 && b.x > q.x && b.x < q.x + q.w) { b.life = 0; coverImpact(q, b); hitProp(q, b); }
+    for (const b of bullets) if (b.owner === 'p' && b.life > 0 && b.y > GY - 70 && b.y <= q.y + 1 && b.x > q.x && b.x < q.x + q.w) { b.life = 0; coverImpact(q, b); hitProp(q, b); }
   const p = player, M = WORLD.mine;
   for (const q of props.slice()) {
     if (q.type !== 'mine' || q.dead) continue;
@@ -172,8 +174,8 @@ function updateMines(dt) {
   if (!p.dead && p.ground) for (const q of props) if (q.type === 'mine' && !q.dead && Math.abs(q.x + q.w / 2 - p.x) < 150) { hint('mine'); break; }
 }
 function truckExtras(c) {                                       // a fuel truck keeps burning and pops secondary blasts
-  explode(c.x - 24, GY - 8, 78, 26, 'world'); explode(c.x + 24, GY - 8, 78, 26, 'world');
-  fires.push({ x: c.x, t: WORLD.truck.burn, w: 24 });
+  explode(c.x - 40, GY - 8, 78, 26, 'world'); explode(c.x + 40, GY - 8, 78, 26, 'world');
+  fires.push({ x: c.x, t: WORLD.truck.burn, w: 42 });
   for (let i = 0; i < 16; i++) parts.push({ kind: 'px', x: c.x + rand(-30, 30), y: GY - rand(6, 26), vx: rand(-120, 120), vy: rand(-280, -80), g: 520, life: rand(0.6, 1.4), col: Math.random() < 0.5 ? '#ffb040' : '#3a3a3c' });
 }
 function updateFires(dt) {
@@ -205,7 +207,7 @@ function updateHeli(dt) {
     const onScr = h.x > camX - 20 && h.x < camX + VW + 20;
     if (h.fireT <= 0 && onScr) {
       h.fireT = H.fireEvery;
-      const mx = h.x + h.dir * 34, my = h.y + 14, tx = h.x + h.dir * H.ahead, a = Math.atan2(GY - 6 - my, tx - mx) + rand(-0.025, 0.025);
+      const mx = h.x + h.dir * 60, my = h.y + 25, tx = h.x + h.dir * H.ahead, a = Math.atan2(GY - 6 - my, tx - mx) + rand(-0.025, 0.025);
       bullets.push({ x: mx, y: my, vx: Math.cos(a) * H.bulletSpeed, vy: Math.sin(a) * H.bulletSpeed, owner: 'e', dmg: H.dmg, life: 0.8, trail: 9 });
       parts.push({ kind: 'px', x: mx, y: my, vx: 0, vy: 0, g: 0, life: 0.05, col: '#ffe9a0' });
       if (Math.random() < 0.35) SFX.shot(160, 0.6);
@@ -226,7 +228,7 @@ function updateHeli(dt) {
   if (heli && h.st !== 'dying') {
     for (const b of bullets) {
       if (b.owner !== 'p' || b.life <= 0) continue;
-      if (Math.abs(b.x - h.x) < 36 && Math.abs(b.y - h.y) < 14) {
+      if (Math.abs(b.x - h.x) < 64 && Math.abs(b.y - h.y) < 22) {
         h.hp -= b.dmg * H.bodyMult; h.flash = 0.06; b.life = 0; spark(b.x, b.y); SFX.impact(); stats.hits++; hitMark(b.x, b.y, false);
         if (h.hp <= 0) { h.st = 'dying'; h.vy = 0; banner('GUNSHIP HIT', 1.4, '#b8d070'); }
       }
@@ -259,6 +261,7 @@ function coverBlocks(e, p) { return boxes.some(b => b.x > Math.min(e.x, p.x) && 
 function demoSites(o) { return props.filter(q => q.type === 'site' && q.x >= o.zone[0] && q.x <= o.zone[1]); }
 function worldObjective(o, dt) {                                // returns true when a stealth / demo / hunt objective is done
   const p = player;
+  if (o.type === 'vboss') return vbossObjective(o, dt);
   if (o.type === 'stealth') {
     if (p.x >= o.gate - 36) { if (!o.alarm) { addScore(WORLD.stealth.bonus); parts.push({ kind: 'label', x: p.x, y: p.y - 62, txt: 'GHOST BONUS', life: 1.6 }); stats.ghost = (stats.ghost || 0) + 1; } o.done = true; return true; }
     if (p.x > o.zone[0] - 160) hint('stealth');
@@ -298,6 +301,7 @@ function worldObjective(o, dt) {                                // returns true 
 function worldObjText(o) {
   if (o.type === 'stealth') return o.text + (o.alarm ? '  ALARM' : '  UNSEEN');
   if (o.type === 'hunt') return o.text;
+  if (o.type === 'vboss') return o.text + (o.v && !o.v.dead ? '  ' + Math.ceil(o.v.hp / o.v.hpMax * 100) + '%' : '');
   if (o.type === 'demo') {
     const s = demoSites(o), n = s.filter(q => q.planted).length;
     return o.fuseT === null ? o.text + '  ' + n + '/' + s.length : 'GET CLEAR  ' + Math.max(0, o.fuseT).toFixed(1) + 'S';
@@ -307,26 +311,29 @@ function worldObjText(o) {
 
 // ------------------------------------------------------------------- update ----
 function worldUpdate(dt) {                                      // once per frame, after the player and enemies moved
-  updatePits(dt); updateMines(dt); updateFires(dt); updateHeli(dt);
-  for (const ev of evts) if (!ev.done && player.x > ev.x && !player.dead) { ev.done = true; if (ev.t === 'strafe' && !heli) startStrafe(); }
+  vehiclesUpdate(dt); supportUpdate(dt); warUpdate(dt); updatePits(dt); updateMines(dt); updateFires(dt); updateHeli(dt);
+  for (const ev of evts) if (!ev.done && player.x > ev.x && !player.dead) { ev.done = true; if (ev.t === 'strafe' && !heli) startStrafe(); else if (ev.t === 'lanetank') spawnVehicleEvent('etank', ev.side || 'right', { lane: 1 }); else if (['etank', 'apc', 'theli'].includes(ev.t)) spawnVehicleEvent(ev.t, ev.side || 'right'); else if (ev.t === 'drop') spawnDrop(clamp(player.x + player.face * 90, camX + 40, camX + VW - 40)); else if (ev.t === 'mate' && !mate) spawnMate(); }
   if (ladders.length && !player.dead && ladders.some(l => Math.abs(l.x - player.x) < 130)) hint('ladder');
   for (const e of enemies) if (e.elev && !e.dead && !(e.y < GY - 1)) e.elev = 0;
 }
 
 // -------------------------------------------------------------------- draw ----
 function drawPits() {                                           // after the ground layer, before props
+  drawLaneVehicles();
   for (const pit of pits) {
-    const x0 = Math.floor(pit.x0) - camI, x1 = Math.floor(pit.x1) - camI; if (x1 < -6 || x0 > VW + 6) continue;
-    ctx.fillStyle = '#08070a'; ctx.fillRect(x0, GY - 6, x1 - x0, VH - GY + 6);
-    ctx.fillStyle = '#14100f'; for (let y = GY + 2; y < VH; y += 5) { ctx.fillRect(x0 + 3 + ((y * 7) % 5), y, 3, 2); ctx.fillRect(x1 - 7 - ((y * 5) % 4), y + 2, 3, 2); }
+    const x0 = Math.floor(pit.x0) - camI, x1 = Math.floor(pit.x1) - camI; if (x1 < -6 || x0 > VWZ + 6) continue;
+    ctx.fillStyle = '#08070a'; ctx.fillRect(x0, GY - 6, x1 - x0, VHZ - GY + 6);
+    ctx.fillStyle = '#14100f'; for (let y = GY + 2; y < VHZ; y += 5) { ctx.fillRect(x0 + 3 + ((y * 7) % 5), y, 3, 2); ctx.fillRect(x1 - 7 - ((y * 5) % 4), y + 2, 3, 2); }
     ctx.fillStyle = '#3a2c20'; ctx.fillRect(x0 - 2, GY - 6, 3, 6); ctx.fillRect(x1 - 1, GY - 6, 3, 6);
-    for (let y = GY; y < VH; y += 3) { ctx.fillStyle = (y % 6 < 3) ? '#2a2018' : '#1c1612'; ctx.fillRect(x0 - 2 + ((y * 3) % 3), y, 3, 3); ctx.fillRect(x1 - 1 - ((y * 5) % 3), y, 3, 3); }
+    for (let y = GY; y < VHZ; y += 3) { ctx.fillStyle = (y % 6 < 3) ? '#2a2018' : '#1c1612'; ctx.fillRect(x0 - 2 + ((y * 3) % 3), y, 3, 3); ctx.fillRect(x1 - 1 - ((y * 5) % 3), y, 3, 3); }
     ctx.fillStyle = '#4a3a2a'; ctx.fillRect(x0 - 3, GY - 7, 5, 1); ctx.fillRect(x1 - 2, GY - 7, 5, 1);
   }
 }
 function drawPlats() {                                          // structures, ladders, bridges: behind the characters
+  drawStructs();
   for (const q of plats) {
-    const x = Math.floor(q.x) - camI; if (x < -q.w - 12 || x > VW + 12) continue;
+    if (q.s === 'none') continue;
+    const x = Math.floor(q.x) - camI; if (x < -q.w - 12 || x > VWZ + 12) continue;
     if (q.plank) { spDraw(ctx, 'bridge_plank', x, q.y - 1); continue; }
     const slab = q.s === 'slab', leg = slab ? 'plat_slab_leg' : 'plat_scaf_leg', lw = slab ? 10 : 8, deckH = slab ? 9 : 8;
     spTileV(ctx, leg, x + 2, q.y + deckH, GY);
@@ -335,11 +342,11 @@ function drawPlats() {                                          // structures, l
     spTileH(ctx, slab ? 'plat_slab_top' : 'plat_scaf_top', x, q.y - 1, q.w);
   }
   for (const l of ladders) {
-    const x = Math.floor(l.x) - camI; if (x < -12 || x > VW + 12) continue;
-    spTileV(ctx, 'ladder', x - 5, l.y0 - 8, GY);
+    const x = Math.floor(l.x) - camI; if (x < -12 || x > VWZ + 12) continue;
+    spTileV(ctx, 'ladder', x - 5, l.y0 - 8, l.from || GY);
   }
   for (const pit of pits) {
-    const x0 = Math.floor(pit.x0) - camI, x1 = Math.floor(pit.x1) - camI; if (x1 < -6 || x0 > VW + 6) continue;
+    const x0 = Math.floor(pit.x0) - camI, x1 = Math.floor(pit.x1) - camI; if (x1 < -6 || x0 > VWZ + 6) continue;
     spDraw(ctx, 'bridge_post', x0 - 4, GY - 17); spDraw(ctx, 'bridge_post', x1 - 2, GY - 17);
     if (!pit.collapse && !pit.gone) { ctx.fillStyle = '#7a5a34'; ctx.fillRect(x0 + 1, GY - 15, x1 - x0 - 2, 1); ctx.fillStyle = '#3a2a16'; for (let x = x0 + 8; x < x1 - 8; x += 12) ctx.fillRect(x, GY - 14, 1, 6); }
     for (const f of pit.falling) {
@@ -349,7 +356,7 @@ function drawPlats() {                                          // structures, l
 }
 function drawSpProps() {                                        // props that use the set-piece atlas
   for (const q of props) {
-    const x = Math.floor(q.x) - camI; if (x < -80 || x > VW + 12) continue;
+    const x = Math.floor(q.x) - camI; if (x < -80 || x > VWZ + 12) continue;
     if (q.type === 'truck') spDraw(ctx, 'truck', x, q.y);
     else if (q.type === 'mine') spDraw(ctx, 'mine_' + (((time * 2.2 + q.x * 0.37) | 0) % 2), x, q.y);
     else if (q.type === 'minesign') spDraw(ctx, 'minesign', x, q.y);
@@ -365,6 +372,7 @@ function drawSpProps() {                                        // props that us
   }
 }
 function drawWorldOver() {                                      // on top of characters: heli, meters, markers, plant bars
+  drawSupport();
   for (const e of enemies) {                                    // stealth awareness meter
     if (e.dead || !e.stealth || e.detect < 0.04) continue;
     const x = Math.floor(e.x) - camI, y = Math.floor(e.y - HEIGHT.stand - 9), k = clamp(e.detect / WORLD.stealth.detect, 0, 1);
@@ -384,19 +392,20 @@ function drawWorldOver() {                                      // on top of cha
   const h = heli;
   if (h) {
     const x = Math.floor(h.x) - camI, y = Math.floor(h.y), fr = Math.floor(h.fr) % 4;
-    shadow(x, GY, 26, 0.55);
+    shadow(x, GY, 44, 0.55);
     ctx.save();
-    if (h.st === 'dying') { ctx.translate(x, y); ctx.rotate((h.spin || 0) * h.dir * 0.4); spDraw(ctx, 'heli_' + fr, -48, -20, h.dir > 0); }
-    else spDraw(ctx, 'heli_' + fr, x - 48, y - 20, h.dir > 0);
+    if (h.st === 'dying') { ctx.translate(x, y); ctx.rotate((h.spin || 0) * h.dir * 0.4); spDraw(ctx, 'heli_' + fr, -86, -36, h.dir > 0); }
+    else spDraw(ctx, 'heli_' + fr, x - 86, y - 36, h.dir > 0);
     ctx.restore();
     if (h.flash > 0) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff'; ctx.fillRect(x - 30, y - 8, 60, 14); ctx.globalAlpha = 1; }
     if (h.st === 'warn' && Math.floor(time * 6) % 2 === 0) {      // sweep warning
-      const sx = h.dir < 0 ? VW - 14 : 6; text(ctx, '!', sx, GY - 70, '#e05040', 3);
+      const sx = h.dir < 0 ? VWZ - 14 : 6; text(ctx, '!', sx, GY - 70, '#e05040', 3);
     }
   }
 }
 function drawWorldHUD() {                                       // in the HUD layer
   const o = curObj(), c = hctx;
+  drawVehicleHUD(); drawSupportHUD(); drawWarHUD();
   if (o && o.type === 'demo' && o.fuseT !== null) {
     const t = Math.max(0, o.fuseT), s = t.toFixed(1), w = textW(s, 3);
     c.fillStyle = 'rgba(10,6,6,.7)'; c.fillRect(VW / 2 - w / 2 - 8, 34, w + 16, 26);
@@ -412,5 +421,49 @@ function drawWorldHUD() {                                       // in the HUD la
         text(c, Math.round(Math.abs(e.x - player.x) / 10) + 'M', right ? ax - 6 : ax + 6, ay + 8, '#e05040');
       }
     }
+  }
+}
+
+// ------------------------------------------------ structures: buildings + armoured train ----
+//  {t:'bld', x}   two storeys, ladders inside, a floor and a roof to fight from
+//  {t:'train', x, cars:[...]}   loco / railcar / flatcar: solid walls of steel with roofs to climb onto
+let structs = [];
+const STRUCT = {
+  bld: { floorE: 74, roofE: 146 },
+  car: { loco: { roof: [[8, 118, 64], [118, 182, 74]], lad: 6 }, railcar: { roof: [[4, 163, 64]], lad: 6 }, flatcar: { roof: [[4, 163, 22]], lad: -1 } },
+  rail: 3,
+};
+function structLoad() {
+  structs = [];
+  for (const s of (LEVEL.structs || [])) {
+    if (s.t === 'bld') {
+      const it = spItem('building'), W = it.w, B = STRUCT.bld, x = s.x;
+      structs.push({ spr: 'building', x, y: GY - (it.by + 1) });
+      const floor = { x: x + 9, w: W - 18, y: GY - B.floorE, e: B.floorE, s: 'none' }, roof = { x: x + 1, w: W - 2, y: GY - B.roofE, e: B.roofE, s: 'none' };
+      plats.push(floor, roof);
+      ladders.push({ x: x + 22, y0: floor.y, plat: floor, landX: x + 32 });
+      ladders.push({ x: x + W - 22, y0: roof.y, plat: roof, landX: x + W - 32, from: floor.y });
+    } else if (s.t === 'train') {
+      let x = s.x; const cars = s.cars || ['loco', 'railcar', 'flatcar'];
+      structs.push({ rail: true, x: x - 20, w: 0 });
+      for (const k of cars) {
+        const it = spItem(k), C = STRUCT.car[k], y = GY - (it.by + 1) - STRUCT.rail;
+        structs.push({ spr: k, x, y });
+        for (const [a, b, e] of C.roof) {
+          const pl = { x: x + a, w: b - a, y: GY - e, e, s: 'none' }; plats.push(pl);
+          boxes.push({ x: x + a + 1, y: GY - e + 2, w: b - a - 2, h: e - 2, train: true });
+          if (C.lad >= 0 && a === C.roof[0][0]) ladders.push({ x: x + C.lad - 9, y0: pl.y, plat: pl, landX: x + a + 10 });
+        }
+        x += it.w + 6;
+      }
+      structs[structs.findIndex(q => q.rail && q.w === 0)].w = x - s.x + 40;
+    }
+  }
+}
+function drawStructs() {
+  for (const s of structs) {
+    if (s.rail) { const x0 = Math.floor(s.x) - camI; if (x0 > VWZ || x0 + s.w < 0) continue; spTileH(ctx, 'rail', x0, GY - 5, s.w); continue; }
+    const it = spItem(s.spr), x = Math.floor(s.x) - camI; if (x > VWZ + 10 || x + it.w < -10) continue;
+    spDraw(ctx, s.spr, x, s.y);
   }
 }

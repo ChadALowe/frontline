@@ -37,7 +37,7 @@ function unlockText(kind, key) {
 // ------------------------------------------------------------ key naming ----
 const KEY_LABELS = { Space: 'SPACE', ShiftLeft: 'SHIFT', ShiftRight: 'R SHIFT', ControlLeft: 'CTRL', Escape: 'ESC', Tab: 'TAB', Enter: 'ENTER',
   ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Mouse: 'MOUSE', Backspace: 'BKSP' };
-const TOUCH_LABELS = { fire: 'FIRE', reload: 'RLD', crouch: 'CRCH', prone: 'PRONE', nade: 'NADE', swap: 'SWAP', jump: 'JUMP', steady: 'STDY', peek: 'PEEK' };
+const TOUCH_LABELS = { fire: 'FIRE', reload: 'RLD', crouch: 'CRCH', prone: 'PRONE', nade: 'NADE', swap: 'SWAP', jump: 'JUMP', steady: 'STDY', peek: 'PEEK', use: 'USE', strike: 'AIR' };
 function codeLabel(c) { return KEY_LABELS[c] || c.replace(/^Key/, '').replace(/^Digit/, '').toUpperCase(); }
 function keyName(a) { return TOUCH ? (TOUCH_LABELS[a] || a.toUpperCase()) : codeLabel((BIND[a] || ['?'])[0]); }
 
@@ -332,12 +332,12 @@ function updateFuses(dt) {
 }
 function drawPropExtras() {                                                // scorch marks, damage cracks, explosive barrel hazard stripes
   for (const d of decals) {
-    const x = Math.floor(d.x) - camI; if (x < -40 || x > VW + 40) continue;
+    const x = Math.floor(d.x) - camI; if (x < -40 || x > VWZ + 40) continue;
     const s = PROPS.scorch; ctx.fillStyle = s.color;
     for (let y = -s.ry; y <= s.ry; y++) { const w = Math.round(s.rx * Math.sqrt(1 - (y * y) / (s.ry * s.ry))); ctx.fillRect(x - w, GY - 2 + y, w * 2, 1); }
   }
   for (const p of props) {
-    const x = Math.floor(p.x) - camI; if (x < -70 || x > VW + 10) continue;
+    const x = Math.floor(p.x) - camI; if (x < -70 || x > VWZ + 10) continue;
     if (p.explosive && p.type === 'barrel') {
       ctx.fillStyle = PROPS.stripe[0]; ctx.fillRect(x + 1, p.y + 7, p.w - 2, 6);
       ctx.fillStyle = PROPS.stripe[1]; for (let i = 0; i < p.w - 2; i += 4) ctx.fillRect(x + 1 + i, p.y + 7 + ((i >> 2) % 2) * 3, 2, 3);
@@ -561,7 +561,7 @@ function updateWaves(dt) {
 function updateBoss(dt) {
   const b = boss, p = player;
   b.flash -= dt;
-  if (!b.active) { if (p.x > ARENA_L + 40) { b.active = true; b.st = 'walk'; b.t = 1.2; msgT = 2.6; b.stage = 0; } return; }
+  if (!b.active) { if (MISSION.vboss) return; if (p.x > ARENA_L + 40) { b.active = true; b.st = 'walk'; b.t = 1.2; msgT = 2.6; b.stage = 0; } return; }
   if (b.dead) {
     b.deathT += dt;
     if (b.booms < 7 && b.deathT > b.booms * 0.32) { b.booms++; explode(b.x + rand(-26, 26), GY - rand(0, 10), 0, 0, 'player'); }
@@ -671,8 +671,8 @@ function completeObjective() {
 function spawnFlanker(type) { spawnEnemy(camX - 36, type, 1); }
 function updateObjectives(dt) {
   const o = curObj(), p = player; if (!o || p.dead) return;
-  if (['stealth', 'demo', 'hunt'].includes(o.type)) {
-    if (o.type !== 'stealth') for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
+  if (['stealth', 'demo', 'hunt', 'vboss'].includes(o.type)) {
+    if (o.type !== 'stealth' && o.type !== 'vboss') for (const f of MISSION.flankers) if (!mission.flank[f.x] && p.x > f.x && !boss.active) { mission.flank[f.x] = 1; spawnFlanker(f.type); }
     if (worldObjective(o, dt)) completeObjective();
     return;
   }
@@ -766,7 +766,7 @@ function updateWeather(dt) {
 function drawNight() {
   if (mission.weather !== 'night') return;
   const N = WEATHER.night;
-  if (!nightCv) { nightCv = document.createElement('canvas'); nightCv.width = VW + 2; nightCv.height = VH; }
+  if (!nightCv) { nightCv = document.createElement('canvas'); nightCv.width = VWZ + 2; nightCv.height = VHZ; }
   const c = nightCv.getContext('2d');
   c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, nightCv.width, nightCv.height);
   c.fillStyle = `rgba(${N.color[0]},${N.color[1]},${N.color[2]},${N.alpha})`; c.fillRect(0, 0, nightCv.width, nightCv.height);
@@ -793,15 +793,15 @@ function drawWeatherFront() {
   const w = mission.weather;
   if (w === 'rain') {
     const R = WEATHER.rain;
-    ctx.fillStyle = R.tint; ctx.fillRect(0, 0, VW, VH);
+    ctx.fillStyle = R.tint; ctx.fillRect(0, ZY, VWZ, VHZ);
     ctx.fillStyle = R.color;
     for (const d of rain) for (let k = 0; k < R.len; k++) ctx.fillRect(Math.round(d.x + k * R.slant), Math.round(d.y - k), 1, 1);
-    if (flashT > 0) { ctx.fillStyle = `rgba(220,230,255,${(flashT / WEATHER.rain.lightning.flash * 0.45).toFixed(2)})`; ctx.fillRect(0, 0, VW, VH); }
+    if (flashT > 0) { ctx.fillStyle = `rgba(220,230,255,${(flashT / WEATHER.rain.lightning.flash * 0.45).toFixed(2)})`; ctx.fillRect(0, ZY, VWZ, VHZ); }
   } else if (w === 'fog') {
     const F = WEATHER.fog, [r, g, b] = F.color;
-    ctx.fillStyle = `rgba(${r},${g},${b},${F.base})`; ctx.fillRect(0, 0, VW, VH);
+    ctx.fillStyle = `rgba(${r},${g},${b},${F.base})`; ctx.fillRect(0, ZY, VWZ, VHZ);
     for (let i = 0; i < F.bands; i++) {
-      const y = GY - 90 + i * 24, off = (time * F.drift * (1 + i * 0.3) + i * 97) % (VW + 200);
+      const y = GY - 90 + i * 24, off = (time * F.drift * (1 + i * 0.3) + i * 97) % (VWZ + 200);
       ctx.fillStyle = `rgba(${r},${g},${b},${(0.12 + 0.04 * Math.sin(time * 0.4 + i)).toFixed(3)})`;
       ctx.fillRect(-100 + off - 200, y, 400, 22); ctx.fillRect(-100 + off + 220, y + 6, 360, 18);
     }
@@ -856,7 +856,7 @@ function drawCoverIcon() {                                                 // gr
   ctx.globalAlpha = 1; ctx.fillStyle = I.rim; ctx.fillRect(x + 3, y + 2, 1, 3);
 }
 function drawGate(gx) {
-  const x = Math.floor(gx) - camI; if (x < -6 || x > VW + 6) return;
+  const x = Math.floor(gx) - camI; if (x < -6 || x > VWZ + 6) return;
   const a = 0.55 + 0.25 * Math.sin(time * 5), col = MISSION.gateColor;
   ctx.globalAlpha = a; ctx.fillStyle = col;
   for (let y = GY - 70; y < GY; y += 5) ctx.fillRect(x, y, 1, 3);

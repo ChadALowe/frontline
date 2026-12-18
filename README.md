@@ -18,6 +18,8 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | R | Reload |
 | Q | Swap primary / secondary |
 | G | Hold to charge and aim the grenade arc, release to throw (tap = short lob) |
+| F | Climb into a jeep or tank you are standing next to / jump out |
+| V | Call an airstrike (earned with kills and from supply drops) |
 | E | Peek: rise over cover without firing |
 | B | Hold to steady your breath (stops sway, only while still) |
 | Tab | Field gear (change attachments mid-mission) |
@@ -32,6 +34,8 @@ On iPhone, use *Share > Add to Home Screen* for true fullscreen.
 ## Weapons and loadout
 
 Choose a **primary** and **secondary** from 12 weapons before every mission, plus armor (light / standard / heavy) and grenades.
+
+**Vehicles and war:** park-side jeeps (mounted MG, run infantry down) and tanks (cannon on fire, coax MG on the grenade key) appear along the route, and the camera pulls back while you drive. Enemy armour arrives as tanks, APCs that drop a squad off the back ramp, troop helicopters that rope soldiers down, and tanks on the far road that lob shells and can only be reached with blasts. Two-storey buildings and armoured trains give you floors and roofs to fight across. A squadmate follows you and returns fire; supply drops parachute in health, ammo and airstrikes. The final stage can end against the commander, a heavy tank or a gunship. Behind it all the battle carries on: artillery on the horizon, tracer fire, flares, far-off squads, jets, incoming shells with a whistle, and radio chatter. Vehicle art lives in `art/setpieces.lua`; tuning in `game/src/vehicles.js`, `support.js` and `warfx.js`.
 
 **Grenades:** explosion shake and sound scale with distance (muffled and delayed when far, a crack and ringing ears when very close). standing soldiers run from a grenade that lands near them, and some carry one of their own and lob it over cover at a player hiding behind a crate (a "GRENADE!" warning and a ground ring show where it lands). the boss's grenades show a red ring on the ground where they will go off, filling in as the fuse burns. the grenade leaves your hand a split second after you release the key. The blast is measured in 2D (jumping clear of it works), crates and barricades absorb most of it, and your own grenade can hurt you at half strength. All tuning lives in the `GRENADE` block in `game/src/weapons.js`.
 Every weapon takes attachments, and each one changes both the stats and how the gun looks on the soldier:
