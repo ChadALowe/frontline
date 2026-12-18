@@ -95,6 +95,7 @@ function extendPlayer(p) {
 }
 let hitStopT = 0;
 function hitStop(secs) { if (SETTINGS.slowmo) hitStopT = Math.max(hitStopT, secs); }
+function blindNow() { const p = player; return p.cover && p.stance === 'crouch' && p.peek < COVER.hunker.fireAt && Math.abs(p.vx) <= 4; }
 function hunkerDrop() {                                    // how far the hitbox sinks while hunkered behind cover
   const p = player; if (!p.cover || p.peek >= 1) return 0;
   return (COVER.hunker.drop[p.stance === 'prone' ? 'prone' : 'crouch'] || 0) * (1 - p.peek);
@@ -139,7 +140,8 @@ function updatePlayerExtras(dt) {
   p.cover = inCover(p);
   p.kickPx = Math.max(0, (p.kickPx || 0) - HANDLING.kick.recover * dt);
   { const H = COVER.hunker;                                                 // hunker behind cover, rise to peek or fire
-    const up = !p.cover || act('peek') || act('fire') || p.fireBuf > 0 || time - p.lastShot < H.hold;
+    const blindable = p.stance === 'crouch', moving = Math.abs(p.vx) > 4;
+    const up = !p.cover || moving || act('peek') || (!blindable && (act('fire') || p.fireBuf > 0 || time - p.lastShot < H.hold)) || (!p.lastBlind && time - p.lastShot < H.hold);
     p.peek = clamp(p.peek + (up ? dt / H.up : -dt / H.down), 0, 1);
     if (p.cover) hint('hunker'); }
   { const C = COVER.camp; p.flushCd -= dt;                                  // sitting in one spot of cover too long draws a response

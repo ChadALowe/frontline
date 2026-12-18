@@ -457,6 +457,15 @@ add("crouch", 16, 110, function(t)
   return copy(CROUCH, { py = CROUCH.py + 0.35 * b, ry = CROUCH.ry - 0.2 * b, hy = CROUCH.hy + 0.15 * b })
 end)
 
+-- hunkered behind cover: folded low, rifle held upright; blind fire: rifle pushed up over the top
+local HUNKER = copy(CROUCH, { py = 51.0, lean = 0.9, hx = 3.2, hy = -3.0, ha = 0.55, rx = 3.0, ry = 2.0, ra = -1.25 })
+add("hunker", 6, 40, function(t) return mix(CROUCH, HUNKER, smooth(t * 1.2)) end)
+local BLIND = copy(HUNKER, { rx = 4.5, ry = -9.5, ra = -0.08, ha = 0.7 })
+add("blindfire", 3, 35, function(t)
+  local k = (t < 0.34) and 1 or 0
+  return copy(BLIND, { rx = BLIND.rx - 1.6 * k, ry = BLIND.ry + 0.6 * k, ra = BLIND.ra - 0.08 * k })
+end)
+
 local CW_A, CW_S = 6, 0.65
 add("crouchwalk", 16, 52, function(t)
   local bob = 0.5 * cos(4 * pi * t)

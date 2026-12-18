@@ -80,7 +80,8 @@ const HANDLING = {
 
 // ------------------------------------------------------------- cover --------
 const COVER = {
-  hunker: { drop: { crouch: 14, prone: 5 }, up: 0.1, down: 0.22, hold: 0.35, fireAt: 0.7 },   // lowered hitbox px, peek speeds, grace after firing
+  hunker: { drop: { crouch: 14, prone: 5 }, up: 0.1, down: 0.22, hold: 0.35, fireAt: 0.7 },
+  blind: { spreadMul: 3, spreadAdd: 0.1 },   // firing while hunkered (crouched) sprays over the top unaimed   // lowered hitbox px, peek speeds, grace after firing
   icon: { hidden: '#8fd48a', exposed: '#e0b05a', rim: '#0b0a07', bob: 1.2, lift: 12 },
   camp: { radius: 46, time: 7, cooldown: 15, label: 'FLANKED!', flanker: 'flanker', nadeCd: 0.6, giveNades: 1 },
   impact: { chips: 5, dents: 9, dentLife: 1, sand: 4 },
@@ -206,7 +207,7 @@ const HINTS = [
   ['enemy',   'HOSTILES AHEAD. [fire] TO ENGAGE'],
   ['reload',  'MAGAZINE EMPTY. [reload] TO RELOAD'],
   ['cover',   'UNDER FIRE. CROUCH [crouch] OR GO PRONE [prone] BEHIND COVER'],
-  ['hunker',  'IN COVER YOU STAY LOW. HOLD [peek] OR FIRE TO RISE OVER IT'],
+  ['hunker',  'IN COVER YOU DUCK DOWN. FIRE TO BLIND-FIRE OVER THE TOP, HOLD [peek] TO RISE AND AIM'],
   ['nade',    'HOLD [nade] TO AIM A GRENADE, RELEASE TO THROW'],
   ['slide',   'SPRINT THEN PRESS [crouch] TO SLIDE'],
   ['barrel',  'RED BARRELS EXPLODE. SHOOT ONE NEAR ENEMIES'],

@@ -727,7 +727,7 @@ function updatePlayer(dt) {
 
   // fire
   const trigger = gst.mode === 'auto' || gst.cd >= 0.4 ? fireHeld : p.fireBuf > 0;   // fast semi-autos need a click per shot
-  if (trigger && p.peek >= COVER.hunker.fireAt && !p.trans && !p.reload && p.fireCd <= 0 && p.swapT <= 0 && p.throwT <= 0 && p.nadeAim === null) {
+  if (trigger && (p.peek >= COVER.hunker.fireAt || blindNow()) && !p.trans && !p.reload && p.fireCd <= 0 && p.swapT <= 0 && p.throwT <= 0 && p.nadeAim === null) {
     if (p.mag > 0) { firePlayer(); p.fireBuf = 0; }
     else if (p.fireCd <= -0.25 || actHit('fire')) { SFX.click(); p.fireCd = 0.3; startReload(); }
   }
@@ -767,6 +767,10 @@ function playerFrame() {
   }
   if (st === 'crouch') {
     if (moving) { const a = anim(m, 'crouchwalk'); return a.from + (((Math.floor(p.phase * a.n) % a.n) + a.n) % a.n); }
+    if (p.cover && !p.lane) {                                              // behind cover: blind fire or the hunker pose
+      if (p.lastBlind && since < 0.105) return F('blindfire', Math.floor(since / 0.035));
+      if (p.peek < 0.98) return F('hunker', Math.round((1 - p.peek) * 5));
+    }
     if (since < 0.105) return F('firecrouch', Math.floor(since / 0.035));
     const a = anim(m, 'crouch'); return a.from + Math.floor(time * 1000 / a.ms) % a.n;
   }
@@ -782,16 +786,17 @@ function advancePlayerPhase(dt) {
 }
 function firePlayer() {
   const p = player, st = p.gst, w = WDEF[st.id];
-  p.fireCd = st.cd; p.mag--; p.lastShot = time;
+  const blind = blindNow();
+  p.fireCd = st.cd; p.mag--; p.lastShot = time; p.lastBlind = blind;
   const fr = playerFrame();
   const mz = muzzle('player', fr, p);
   const moving = Math.abs(p.vx) > 5;
-  const sp = currentSpread(), off = aimOffset();
+  const sp = blind ? currentSpread() * COVER.blind.spreadMul + COVER.blind.spreadAdd : currentSpread(), off = blind ? -rand(-0.05, 0.12) : aimOffset();
   let kick = st.kick;
   if (st.bipod && p.stance !== 'stand') kick *= 0.4;
   kick *= 1 - perkVal('steady');
   for (let i = 0; i < st.pel; i++) {
-    const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off + aimPitch;
+    const a = (st.pel > 1 ? rand(-1, 1) * sp : rand(-sp, sp)) + off + (blind ? 0 : aimPitch);
     const life = st.range * (st.pel > 1 ? rand(0.75, 1.1) : 1);
     bullets.push({ lane: p.lane || 0, x: mz.x, y: mz.y, vx: Math.cos(a) * st.speed * p.face, vy: Math.sin(a) * st.speed, owner: 'p', heavy: st.kick >= HANDLING.hitStop.heavyKick, dmg: st.dmg * playerDamageMult(), life, trail: st.pel > 1 ? 6 : 12, pierce: st.pierce, q: st.quiet });
     stats.shots++;

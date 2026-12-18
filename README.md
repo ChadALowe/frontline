@@ -20,7 +20,7 @@ Every sprite, background, prop and effect is generated inside **Aseprite** by Lu
 | G | Hold to charge and aim the grenade arc, release to throw (tap = short lob) |
 | F | Climb into a jeep or tank you are standing next to / jump out; elsewhere, hop up onto the far road (and back down) where there is one |
 | V | Call an airstrike (earned with kills and from supply drops) |
-| E | Peek: rise over cover without firing |
+| E | Peek: crouched behind cover you duck down; hold E to rise and aim over it. Firing while ducked blind-fires over the top (you stay hidden, but the shots go wild). Prone, firing still rises you |
 | B | Hold to steady your breath (stops sway, only while still) |
 | Tab | Field gear (change attachments mid-mission) |
 | Esc / P | Pause menu: volume, shake, reticle, hints, slow motion, key remapping, restart |
