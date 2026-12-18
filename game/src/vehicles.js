@@ -204,14 +204,14 @@ function updateGunBoss(v, dt) {                                               //
   } else if (v.st === 'gun') {
     v.face = Math.sign(p.x - v.x) || v.face; v.y = v.ty + Math.sin(v.t * 3) * 3; v.mgT = (v.mgT || 0) - dt;
     if (v.mgT <= 0 && !p.dead) {
-      v.mgT = ang ? 0.06 : 0.08; const mx = v.x + v.face * 60, my = v.y + 20, a = Math.atan2(p.y - 22 - my, Math.abs(p.x - mx)) + rand(-0.07, 0.07);
+      v.mgT = ang ? 0.06 : 0.08; const mx = v.x + v.face * 74, my = v.y + 21, a = Math.atan2(p.y - 22 - my, Math.abs(p.x - mx)) + rand(-0.07, 0.07);
       bullets.push({ x: mx, y: my, vx: v.face * Math.cos(a) * 470, vy: Math.sin(a) * 470, owner: 'e', dmg: C.mgDmg, life: 0.9, trail: 8 });
       flashAt(mx, my, v.face, false); if (Math.random() < 0.4) SFX.shot(Math.abs(p.x - v.x) * 0.5, 0.1);
     }
     if (v.t > C.gunTime) { v.st = 'rockets'; v.t = 0; v.n = 0; }
   } else if (v.st === 'rockets') {
     if (v.t > 0.3 + v.n * (ang ? 0.24 : 0.34) && v.n < C.rockets + (ang ? 2 : 0)) {
-      v.n++; const mx = v.x + v.face * 40, my = v.y + 24, tx = p.x + rand(-30, 30), a = Math.atan2(GY - 10 - my, Math.max(30, Math.abs(tx - mx)));
+      v.n++; const mx = v.x + v.face * 23, my = v.y + 18, tx = p.x + rand(-30, 30), a = Math.atan2(GY - 10 - my, Math.max(30, Math.abs(tx - mx)));
       shells.push({ x: mx, y: my, vx: v.face * Math.cos(a) * 260, vy: Math.sin(a) * 260, owner: 'e', dmg: C.rocketDmg, R: C.rocketR, life: 2.4 });
       SFX.shot(Math.abs(p.x - v.x) * 0.5, 0.6);
     }
@@ -394,7 +394,7 @@ function drawVehicle(v) {
   if (air) {
     spDraw(ctx, name, -S, -(air ? 0 : 0));
     if (v.open > 0 && v.rope) {                                                // ropes hang to the ground
-      ctx.fillStyle = '#9a8a5c'; for (const rx of [-25, -4, 18]) ctx.fillRect(rx, 54, 1, Math.max(0, Math.min(GY - v.y - 18, 110 * v.open)));
+      ctx.fillStyle = '#9a8a5c'; for (const rx of [-24, -6, 10]) ctx.fillRect(rx, 57, 1, Math.max(0, Math.min(GY - v.y - 21, 110 * v.open)));
     }
   } else if (v.k === 'jeep') {
     ctx.translate(0, bob);

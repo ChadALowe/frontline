@@ -209,7 +209,7 @@ function updateHeli(dt) {
     const onScr = h.x > camX - 20 && h.x < camX + VW + 20;
     if (h.fireT <= 0 && onScr) {
       h.fireT = H.fireEvery;
-      const mx = h.x + h.dir * 60, my = h.y + 25, tx = h.x + h.dir * H.ahead, a = Math.atan2(GY - 6 - my, tx - mx) + rand(-0.025, 0.025);
+      const mx = h.x + h.dir * 74, my = h.y + 21, tx = h.x + h.dir * H.ahead, a = Math.atan2(GY - 6 - my, tx - mx) + rand(-0.025, 0.025);
       bullets.push({ x: mx, y: my, vx: Math.cos(a) * H.bulletSpeed, vy: Math.sin(a) * H.bulletSpeed, owner: 'e', dmg: H.dmg, life: 0.8, trail: 9 });
       parts.push({ kind: 'px', x: mx, y: my, vx: 0, vy: 0, g: 0, life: 0.05, col: '#ffe9a0' });
       if (Math.random() < 0.35) SFX.shot(160, 0.6);

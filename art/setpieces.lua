@@ -235,44 +235,197 @@ end
 
 end
 
-do
-  local newImg, px, rect, block, disc, finish, wheelSpokes = scaledEnv(1.8)
--- ----------------------------------------------------------- helicopter ----
-for f = 0, 3 do
-  local W, H = 96, 40
-  local img = newImg(W, H)
-  -- tail boom + fin (tail on the right, nose on the left)
-  block(img, 52, 16, 90, 21, RAMP.olive, 1)
-  block(img, 84, 8, 90, 17, RAMP.olive, 1)
-  -- fuselage
-  block(img, 20, 11, 58, 29, RAMP.olive, 0)
-  block(img, 12, 15, 24, 28, RAMP.olive, 1)                                   -- nose
-  rect(img, 13, 17, 25, 24, RAMP.glass[3]); rect(img, 13, 17, 25, 19, RAMP.glass[5]); rect(img, 18, 17, 19, 24, RAMP.glass[2])   -- canopy
-  rect(img, 28, 14, 36, 21, RAMP.glass[2])
-  rect(img, 40, 25, 56, 26, RAMP.black[3])                                    -- panel line
-  rect(img, 33, 29, 35, 30, RAMP.metal[3])
-  -- stub wings with rocket pods
-  block(img, 38, 27, 54, 29, RAMP.metal, 0)
-  block(img, 36, 29, 52, 33, RAMP.olive, 2)
-  for i = 0, 3 do px(img, 37 + i * 4, 31, RAMP.black[1]); px(img, 38 + i * 4, 31, RAMP.red[4]) end
-  -- skids
-  rect(img, 22, 34, 54, 35, RAMP.metal[3]); rect(img, 22, 34, 54, 34, RAMP.metal[4])
-  for _, sx in ipairs({ 28, 48 }) do rect(img, sx, 29, sx + 1, 34, RAMP.metal[2]) end
-  -- mast + main rotor (blurred, animated by frame)
-  rect(img, 38, 5, 42, 11, RAMP.metal[3]); rect(img, 38, 5, 39, 11, RAMP.metal[4])
-  for x = 2, 78 do
-    local on = ((x + f * 3) % 6) < 4
-    if on then px(img, x + 1, 4, RAMP.metal[(x % 12 < 6) and 3 or 2]); if x > 14 and x < 66 then px(img, x + 1, 5, RAMP.black[3]) end end
+-- ------------------------------------------------ helicopters (native pixels) ----
+--  drawn at full resolution: profiled fuselages with dithered cylindrical shading, framed glass,
+--  translucent rotor blur with the blades turning frame to frame. Nose on the left.
+local BAYER = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } }
+local function dith(x, y) return (BAYER[y % 4 + 1][x % 4 + 1] + 0.5) / 16 end
+local function has(img, x, y) return x >= 0 and y >= 0 and x < img.width and y < img.height and alphaOf(img:getPixel(x, y)) > 0 end
+local function curve(pts)
+  return function(x)
+    if x <= pts[1][1] then return pts[1][2] end
+    for i = 1, #pts - 1 do
+      local a, b = pts[i], pts[i + 1]
+      if x <= b[1] then local t = (x - a[1]) / (b[1] - a[1]); t = (1 - cos(t * pi)) / 2; return a[2] + (b[2] - a[2]) * t end
+    end
+    return pts[#pts][2]
   end
-  -- tail rotor
-  disc(img, 91, 14, 4, RAMP.black[3]); disc(img, 91, 14, 2, (f % 2 == 0) and RAMP.metal[3] or RAMP.black[2])
-  -- shade belly
-  for x = 22, 56 do px(img, x, 28, RAMP.olive[2]) end
-  finish(img); add("heli_" .. f, img)
+end
+local function camoBlob(x, y, s) return sin(x * 0.083 + y * 0.051 + s) + sin(x * 0.047 - y * 0.127 + s * 2.1) + 0.5 * sin(x * 0.19 + s * 3) > 1.05 end
+local function body(img, x0, x1, top, bot, ramp, camo, seed)                 -- cylindrical shading, light from the upper left
+  for x = x0, x1 do
+    local t, b = top(x), bot(x)
+    if b > t + 0.5 then
+      for y = floor(t + 0.5), floor(b + 0.5) do
+        local v = (y - t) / math.max(1, b - t)
+        local L = 4.75 - v * 3.5 + 0.35 * (1 - (x - x0) / math.max(1, x1 - x0))
+        if v < 0.1 then L = L + 0.5 end
+        local i = math.max(1, math.min(5, floor(L + dith(x, y) - 0.5)))
+        local r = (camo and camoBlob(x, y, seed or 0)) and camo or ramp
+        px(img, x, y, r[i])
+      end
+    end
+  end
+end
+local function seam(img, pts, ramp)                                          -- engraved panel line with a lit lip
+  for i = 1, #pts - 1 do
+    local a, b = pts[i], pts[i + 1]; local n = math.max(1, math.max(abs(b[1] - a[1]), abs(b[2] - a[2])))
+    for k = 0, n do
+      local x, y = floor(a[1] + (b[1] - a[1]) * k / n + 0.5), floor(a[2] + (b[2] - a[2]) * k / n + 0.5)
+      if has(img, x, y) then px(img, x, y, ramp[1]) end
+      if has(img, x, y + 1) and abs(b[1] - a[1]) >= abs(b[2] - a[2]) then px(img, x, y + 1, ramp[4]) end
+      if has(img, x + 1, y) and abs(b[1] - a[1]) < abs(b[2] - a[2]) then px(img, x + 1, y, ramp[4]) end
+    end
+  end
+end
+local function rivets(img, x0, x1, y, step, c) for x = x0, x1, step do if has(img, x, y) then px(img, x, y, c) end end end
+local function glassFill(img, x0, x1, top, bot)
+  for x = x0, x1 do
+    local t, b = floor(top(x) + 0.5), floor(bot(x) + 0.5)
+    for y = t, b do
+      local v = (y - t) / math.max(1, b - t)
+      local i = v < 0.22 and 4 or v < 0.62 and 3 or 2
+      if ((x + (y - t) * 2) % 19) < 2 and v < 0.75 then i = 5 end              -- glare streaks
+      if y == t then i = 5 end
+      px(img, x, y, RAMP.glass[i])
+    end
+  end
+end
+local function vbar(img, x, top, bot, c) for y = floor(top(x) + 0.5), floor(bot(x) + 0.5) do px(img, x, y, c) end end
+local function tube(img, x0, x1, y, c1, c2) for x = x0, x1 do px(img, x, y, c1); px(img, x, y + 1, c2) end end
+local function rgba(h, a) local c = hex(h); return app.pixelColor.rgba(app.pixelColor.rgbaR(c), app.pixelColor.rgbaG(c), app.pixelColor.rgbaB(c), a) end
+local function mainRotor(img, cx, y, span, f)                                -- 4 blades, foreshortened; translucent blur band
+  for x = cx - span, cx + span do
+    local e = abs(x - cx) / span
+    px(img, x, y, rgba("#1a1b1f", floor(130 - e * 50))); px(img, x, y + 1, rgba("#0e0f12", floor(80 - e * 40))); if e < 0.97 then px(img, x, y - 1, rgba("#2a2c33", floor(45 - e * 30))) end
+  end
+  for k = 0, 3 do
+    local th = f * pi / 8 + k * pi / 2 + 0.2; local len = span * cos(th); local dy = sin(th) * 1.2
+    local n = floor(abs(len))
+    for s = 0, n do
+      local x = cx + (len < 0 and -s or s); local yy = floor(y + dy * s / math.max(1, n) + 0.5)
+      px(img, x, yy, s > n - 3 and hex("#4a4d55") or hex("#121317"))
+      if s < n * 0.5 then px(img, x, yy + 1, rgba("#08090b", 150)) end
+    end
+  end
+end
+local function tailRotor(img, cx, cy, r, f)
+  for yy = -r, r do for xx = -r, r do local d = xx * xx + yy * yy
+    if d <= r * r then px(img, cx + xx, cy + yy, rgba("#1c1d22", d > (r - 1.5) ^ 2 and 75 or 32)) end end end
+  for k = 0, 1 do
+    local th = f * pi / 4 + k * pi
+    for s = 1, r do px(img, cx + cos(th) * s, cy + sin(th) * s, hex(s > r - 2 and "#5c616c" or "#17191d")) end
+  end
+  disc(img, cx, cy, 1, RAMP.metal[4])
+end
+local function skids(img, x0, x1, y, struts, bodyBot)
+  for _, sx in ipairs(struts) do
+    for yy = floor(bodyBot(sx)) - 1, y - 1 do px(img, sx, yy, RAMP.metal[3]); px(img, sx + 1, yy, RAMP.metal[2]) end
+  end
+  tube(img, x0 + 3, x1, y, RAMP.metal[4], RAMP.metal[2])
+  px(img, x0 + 2, y - 1, RAMP.metal[4]); px(img, x0 + 1, y - 2, RAMP.metal[4]); px(img, x0 + 2, y, RAMP.metal[2]); px(img, x0 + 1, y - 1, RAMP.metal[2])
+end
+local GREY = R{ "#0c0e0f", "#1c2023", "#30363a", "#4a5157", "#6b737a" }
+
+-- attack gunship: tandem canopy, chin cannon, stub wings with rocket pods and missiles (173 x 72)
+for f = 0, 3 do
+  local W, H = 173, 72
+  local img = newImg(W, H)
+  local top = curve({ { 14, 47 }, { 20, 41 }, { 30, 37 }, { 64, 35 }, { 72, 28 }, { 110, 27 }, { 121, 32 }, { 132, 34 }, { 158, 35 } })
+  local bot = curve({ { 14, 51 }, { 24, 55 }, { 40, 58 }, { 92, 57 }, { 110, 51 }, { 124, 42 }, { 158, 39 } })
+  -- fin and stabiliser behind the boom
+  body(img, 148, 166, curve({ { 148, 34 }, { 156, 18 }, { 166, 13 } }), curve({ { 148, 39 }, { 166, 39 } }), RAMP.olive, GREY, 1)
+  body(img, 132, 150, curve({ { 132, 36 }, { 150, 36 } }), curve({ { 132, 39 }, { 150, 39 } }), RAMP.olive)
+  -- airframe
+  body(img, 14, 158, top, bot, RAMP.olive, GREY, 1)
+  -- engine housing, intake, exhaust
+  body(img, 70, 112, curve({ { 70, 29 }, { 76, 24 }, { 104, 23 }, { 112, 27 } }), curve({ { 70, 31 }, { 112, 30 } }), RAMP.olive, GREY, 1)
+  for y = 26, 31 do for x = 75, 80 do if (x - 77.5) ^ 2 / 9 + (y - 28.5) ^ 2 / 7 <= 1 then px(img, x, y, (y < 28) and RAMP.black[2] or RAMP.black[3]) end end end
+  px(img, 76, 27, RAMP.metal[3]); px(img, 77, 27, RAMP.metal[3])
+  for y = 25, 30 do for x = 104, 113 do if y - 25 <= (x - 104) * 0.7 then px(img, x, y, (y == 25 or x == 113) and RAMP.metal[4] or RAMP.black[2]) end end end
+  for x = 106, 112, 2 do px(img, x, 29, RAMP.metal[3]) end
+  -- tandem canopy: gunner low and forward, pilot raised behind
+  local ct = curve({ { 26, 37 }, { 32, 31 }, { 44, 29 }, { 48, 30 }, { 53, 25 }, { 64, 23 }, { 71, 28 } })
+  local cb = function(x) return top(x) + 1 end
+  glassFill(img, 27, 70, ct, cb)
+  for _, bx in ipairs({ 36, 47, 52, 62 }) do vbar(img, bx, ct, cb, RAMP.metal[2]) end
+  for x = 27, 70 do px(img, x, floor(ct(x) + 0.5), RAMP.metal[3]) end
+  -- panel seams, rivets, tail band, exhaust soot
+  seam(img, { { 22, 46 }, { 64, 45 }, { 96, 46 }, { 110, 44 } }, RAMP.olive)
+  seam(img, { { 66, 36 }, { 66, 55 } }, RAMP.olive); seam(img, { { 96, 33 }, { 96, 54 } }, RAMP.olive); seam(img, { { 118, 33 }, { 118, 44 } }, RAMP.olive)
+  rivets(img, 70, 94, 50, 4, RAMP.olive[5]); rivets(img, 124, 156, 36, 5, RAMP.olive[5])
+  for y = 33, 39 do for x = 136, 139 do if has(img, x, y) then px(img, x, y, RAMP.red[(y < 35) and 4 or 3]) end end end
+  for x = 114, 126 do if has(img, x, 28 + (x - 114) // 3) then px(img, x, 28 + (x - 114) // 3, RAMP.black[3]) end end
+  -- stub wing with pylons, rocket pod and a missile rail
+  body(img, 64, 100, curve({ { 64, 44 }, { 100, 44 } }), curve({ { 64, 47 }, { 100, 47 } }), GREY)
+  rect(img, 73, 48, 75, 51, RAMP.metal[2]); rect(img, 90, 48, 92, 50, RAMP.metal[2])
+  body(img, 63, 86, curve({ { 63, 51 }, { 66, 50 }, { 86, 50 } }), curve({ { 63, 57 }, { 66, 58 }, { 86, 58 } }), RAMP.olive)
+  rect(img, 63, 51, 65, 58, RAMP.black[2])
+  for _, ry in ipairs({ 52, 55 }) do for _, rx in ipairs({ 63, 64 }) do px(img, rx, ry, RAMP.red[4]) end end
+  seam(img, { { 70, 50 }, { 70, 58 } }, RAMP.olive); seam(img, { { 81, 50 }, { 81, 58 } }, RAMP.olive)
+  for k = 0, 1 do
+    local my = 50 + k * 3
+    rect(img, 88, my, 101, my + 2, RAMP.tan[4]); rect(img, 88, my + 1, 101, my + 2, RAMP.tan[3])
+    px(img, 87, my, RAMP.black[3]); px(img, 87, my + 1, RAMP.black[3]); px(img, 101, my, RAMP.metal[3])
+  end
+  -- chin cannon turret
+  disc(img, 30, 57, 4, GREY[3]); disc(img, 29, 56, 2, GREY[4]); px(img, 28, 55, GREY[5])
+  tube(img, 12, 27, 57, RAMP.metal[4], RAMP.metal[2]); rect(img, 12, 56, 15, 60, RAMP.metal[2]); px(img, 12, 57, RAMP.black[2])
+  -- skids
+  skids(img, 36, 110, 64, { 48, 98 }, bot)
+  -- mast and hub
+  body(img, 83, 89, curve({ { 83, 13 }, { 89, 13 } }), curve({ { 83, 24 }, { 89, 24 } }), GREY)
+  body(img, 78, 94, curve({ { 78, 11 }, { 86, 9 }, { 94, 11 } }), curve({ { 78, 14 }, { 94, 14 } }), GREY)
+  polish(img); finish(img)
+  mainRotor(img, 86, 10, 84, f); tailRotor(img, 160, 24, 9, f)
+  add("heli_" .. f, img)
 end
 
-
+-- troop transport: big cabin, open door with a squad aboard, slid-back door panel (187 x 76)
+for f = 0, 3 do
+  local W, H = 187, 76
+  local img = newImg(W, H)
+  local top = curve({ { 10, 42 }, { 16, 33 }, { 30, 26 }, { 50, 23 }, { 118, 23 }, { 128, 28 }, { 138, 33 }, { 176, 35 } })
+  local bot = curve({ { 10, 47 }, { 18, 55 }, { 32, 59 }, { 116, 59 }, { 126, 50 }, { 138, 41 }, { 176, 39 } })
+  body(img, 164, 182, curve({ { 164, 34 }, { 172, 14 }, { 182, 9 } }), curve({ { 164, 39 }, { 182, 39 } }), RAMP.tan, RAMP.olive, 4)
+  body(img, 146, 164, curve({ { 146, 36 }, { 164, 36 } }), curve({ { 146, 39 }, { 164, 39 } }), RAMP.tan)
+  body(img, 10, 176, top, bot, RAMP.tan, RAMP.olive, 4)
+  body(img, 48, 116, curve({ { 48, 24 }, { 56, 16 }, { 104, 15 }, { 116, 23 } }), curve({ { 48, 25 }, { 116, 25 } }), RAMP.tan, RAMP.olive, 4)
+  for y = 18, 23 do for x = 58, 64 do if (x - 61) ^ 2 / 10 + (y - 20.5) ^ 2 / 7 <= 1 then px(img, x, y, (y < 20) and RAMP.black[2] or RAMP.black[3]) end end end
+  for y = 17, 23 do for x = 108, 119 do if y - 17 <= (x - 108) * 0.6 then px(img, x, y, (y == 17 or x == 119) and RAMP.metal[4] or RAMP.black[2]) end end end
+  -- windscreen, chin window, side window
+  local wt = function(x) return top(x) + 1 end
+  local wb = curve({ { 12, 45 }, { 24, 41 }, { 40, 38 } })
+  glassFill(img, 13, 40, wt, wb); vbar(img, 26, wt, wb, RAMP.metal[2]); for x = 13, 40 do px(img, x, floor(wb(x) + 0.5), RAMP.metal[2]) end
+  glassFill(img, 20, 32, curve({ { 20, 48 }, { 32, 47 } }), curve({ { 20, 53 }, { 32, 55 } }))
+  glassFill(img, 42, 54, curve({ { 42, 29 }, { 54, 28 } }), curve({ { 42, 37 }, { 54, 37 } })); vbar(img, 48, curve({ { 48, 28 } }), curve({ { 48, 37 } }), RAMP.metal[2])
+  -- open cargo door: dark cabin, three enemy soldiers on the sill
+  for y = 28, 56 do for x = 60, 110 do px(img, x, y, (y < 31) and RAMP.black[3] or RAMP.black[2]) end end
+  for x = 60, 110 do px(img, x, 56, RAMP.metal[4]); px(img, x, 57, RAMP.metal[2]) end
+  for _, sx in ipairs({ 69, 87, 104 }) do
+    rect(img, sx - 3, 35, sx + 4, 46, GREY[3]); rect(img, sx - 3, 35, sx - 1, 46, GREY[4])          -- torso
+    rect(img, sx - 2, 46, sx + 3, 52, GREY[2]); rect(img, sx - 2, 52, sx + 4, 55, RAMP.black[4])     -- legs, boots
+    disc(img, sx, 32, 3, hex("#b98c68")); rect(img, sx - 3, 28, sx + 4, 31, GREY[4]); rect(img, sx - 4, 30, sx + 5, 31, GREY[3])   -- face, helmet
+    px(img, sx - 1, 32, RAMP.black[2])
+    for k = 0, 8 do px(img, sx + 3 - k, 44 - k // 2, RAMP.black[4]) end                                    -- rifle across the chest
+  end
+  body(img, 111, 129, curve({ { 111, 26 }, { 129, 27 } }), curve({ { 111, 57 }, { 129, 55 } }), RAMP.tan, RAMP.olive, 4)
+  glassFill(img, 115, 125, curve({ { 115, 31 }, { 125, 31 } }), curve({ { 115, 38 }, { 125, 38 } }))
+  for x = 111, 129 do px(img, x, 27, RAMP.metal[2]) end
+  seam(img, { { 111, 26 }, { 111, 57 } }, RAMP.tan)
+  -- seams, rivets, tail band
+  seam(img, { { 20, 50 }, { 58, 50 } }, RAMP.tan); seam(img, { { 58, 24 }, { 58, 58 } }, RAMP.tan); seam(img, { { 130, 30 }, { 130, 46 } }, RAMP.tan)
+  rivets(img, 36, 56, 44, 4, RAMP.tan[5]); rivets(img, 134, 172, 36, 5, RAMP.tan[5])
+  for y = 33, 40 do for x = 150, 153 do if has(img, x, y) then px(img, x, y, RAMP.red[(y < 35) and 4 or 3]) end end end
+  for x = 120, 134 do if has(img, x, 22 + (x - 120) // 3) then px(img, x, 22 + (x - 120) // 3, RAMP.black[3]) end end
+  skids(img, 28, 122, 68, { 42, 106 }, bot)
+  body(img, 82, 88, curve({ { 82, 8 }, { 88, 8 } }), curve({ { 82, 16 }, { 88, 16 } }), GREY)
+  body(img, 77, 93, curve({ { 77, 6 }, { 85, 4 }, { 93, 6 } }), curve({ { 77, 9 }, { 93, 9 } }), GREY)
+  polish(img); finish(img)
+  mainRotor(img, 85, 5, 90, f); tailRotor(img, 176, 22, 10, f)
+  add("theli_" .. f, img)
 end
+
 
 -- --------------------------------------------------- demolition plant site ----
 do
@@ -448,26 +601,6 @@ end
 
 end
 
-do
-  local newImg, px, rect, block, disc, finish, wheelSpokes = scaledEnv(1.8)
--- troop helicopter (faces left like the gunship; tan, open side door) --------
-for f = 0, 3 do
-  local W, H = 104, 42
-  local img = newImg(W, H)
-  block(img, 56, 16, 98, 22, RAMP.tan, 1); block(img, 92, 8, 98, 18, RAMP.tan, 1)
-  block(img, 18, 10, 64, 30, RAMP.tan, 0); block(img, 10, 15, 24, 29, RAMP.tan, 1)
-  rect(img, 11, 17, 24, 25, RAMP.glass[3]); rect(img, 11, 17, 24, 19, RAMP.glass[5]); rect(img, 16, 17, 17, 25, RAMP.glass[2])
-  rect(img, 30, 14, 56, 28, RAMP.black[2])                                  -- open cargo door
-  rect(img, 31, 15, 55, 17, RAMP.black[3])
-  for k = 0, 2 do local hx = 34 + k * 8; rect(img, hx, 20, hx + 4, 28, RAMP.olive[3]); rect(img, hx + 1, 17, hx + 3, 20, hex("#b98c68")); rect(img, hx, 16, hx + 4, 17, RAMP.olive[4]) end
-  rect(img, 22, 35, 62, 36, RAMP.metal[3]); for _, sx in ipairs({ 30, 54 }) do rect(img, sx, 30, sx + 1, 35, RAMP.metal[2]) end
-  rect(img, 38, 6, 43, 11, RAMP.metal[3])
-  for x = 2, 84 do if ((x + f * 3) % 6) < 4 then px(img, x + 1, 5, RAMP.metal[(x % 12 < 6) and 3 or 2]); if x > 14 and x < 72 then px(img, x + 1, 6, RAMP.black[3]) end end end
-  disc(img, 99, 14, 4, RAMP.black[3]); disc(img, 99, 14, 2, (f % 2 == 0) and RAMP.metal[3] or RAMP.black[2])
-  finish(img); add("theli_" .. f, img)
-end
-
-end
 
 -- jet, bomb, airdrop ---------------------------------------------------------
 do
